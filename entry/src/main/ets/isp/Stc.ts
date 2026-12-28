@@ -162,14 +162,20 @@ export class Programmer {
 
   private soft: boolean;
   private profile: string;
+  private probe: boolean;
+  detectedProfile: string = '';
+  acknowledged: boolean = false;
   private boot: number;
   private rate: number;
   private expected: Chip;
 
-  constructor(io: Link, report: Report, id: number = 0xf002, boot: number = 2400, rate: number = 2400, soft: boolean = false, profile: string = '') {
+  constructor(io: Link, report: Report, id: number = 0xf002, boot: number = 2400, rate: number = 2400, soft: boolean = false, profile: string = '', probe: boolean = false) {
     this.expected = getChip(id);
     if (!BOOT_RATES.includes(boot) || !ISP_RATES.includes(rate)) throw new Error('ISP 波特率无效。');
-    if (soft && (id !== 0xf002 || boot !== 2400)) throw new Error('软复位仅支持 STC89C52RC，握手波特率为 2400。');
+    if ((soft || profile !== '') && (id !== 0xf002 || boot !== 2400)) throw new Error('软复位仅支持 STC89C52RC，握手波特率为 2400。');
+    if (probe && !soft) throw new Error('验证需要串口触发。');
+    if (profile && !['11x12', '11x6', '12x12', '12x6'].includes(profile)) throw new Error('无效的软复位时钟设置。');
+    this.probe = probe;
     this.soft = soft;
     this.profile = profile;
     this.boot = boot;
@@ -189,29 +195,48 @@ export class Programmer {
   private async sync(): Promise<Target> {
     this.check();
     if (this.soft) {
-      this.report('尝试串口软复位', '正在触发板上监听程序，请保持供电。', 2);
+      this.report('尝试串口软复位', this.probe ? '只验证免按键进入 ISP，请勿手动重启。不会擦写。' : '已请求监听程序复位，请保持供电。', 2);
       this.check();
       await this.io.send(new Uint8Array(SOFT_ISP));
       // At 2400 8N1, allow ~34 ms for the trigger to leave the CH340.
-      await waitMs(48);
+      await waitMs(52);
       this.check();
+    } else if (this.profile) {
+      this.report('首次写入 · 请重新上电一次', '现在关、开一次单片机电源，保持 CH340 连接。等待 25 秒，识别型号、时钟后才会擦写。', 3);
     } else {
       this.report('请将单片机断电再上电', '25 秒内重启 C51 电源。保持 CH340 和 USB 连接，无需按复位键。', 3);
     }
-    const deadline = Date.now() + 25000;
+    const deadline = Date.now() + (this.probe ? 2500 : 25000);
+    let marker = false;
+    let inFrame = false;
     let fallback = false;
     let partial = 0;
     const pulse = new Uint8Array([0x7f]);
     while (Date.now() < deadline) {
       this.check();
       const start = Date.now();
-      if (this.soft && !fallback && !this.rx.pending() && deadline - start < 23400) {
+      if (this.soft && !this.probe && !fallback && !this.rx.pending() && deadline - start < 23400) {
         fallback = true;
-        this.report('未收到软复位应答', '首次启用或时钟不匹配时，请现在给单片机断电再上电，保持 CH340 连接。', 3);
+        this.report(this.acknowledged ? '监听已应答，尚未进入 ISP' : '尚未收到 STC 握手帧',
+          '已切换为手动等待。现在关、开一次单片机电源，保持 CH340 连接。', 3);
         this.check();
       }
       if (!this.rx.pending()) await this.io.send(pulse);
       const chunk = await this.io.receive(32);
+      // Only accept the optional marker in the preamble. Keep the bytes in the
+      // regular parser so a split or coalesced STC frame is never truncated.
+      if (this.soft && !inFrame && !this.acknowledged) {
+        for (let i = 0; i < chunk.length; i++) {
+          const b = chunk[i];
+          if (b === 0x68) { inFrame = true; break; }
+          if (marker && b === 0x5a) {
+            this.acknowledged = true;
+            this.report('收到监听应答', '等待 STC 引导程序的有效握手帧。', 4);
+            break;
+          }
+          marker = b === 0xa5;
+        }
+      }
       this.rx.feed(chunk);
       const status = this.rx.take(true, false);
       if (status !== undefined) {
@@ -227,7 +252,10 @@ export class Programmer {
         if (gap > 0) await waitMs(gap);
       }
     }
-    throw new Error('未等到 STC 应答。检查板上电源及串口跳帽，关闭其他串口应用后重试。');
+    if (this.acknowledged) throw new Error('收到监听应答，但未等到 STC 握手帧。请检查 ISP 设置或手动重上电。未擦写。');
+    if (this.probe) throw new Error('未等到 STC 握手帧。确认已写入含监听的固件，检查时钟与串口占用。验证未擦写。');
+    if (this.profile && !this.soft) throw new Error('首次写入超时，未擦写。确认 CH340 保持连接，在提示后仅开关单片机电源。');
+    throw new Error('未等到 STC 应答，未擦写。检查电源、串口跳帽与连接，关闭其他串口应用后重试。');
   }
 
   private async command(request: number[], expected: number, timeout: number = 2200, transition: boolean = false): Promise<Uint8Array> {
@@ -288,16 +316,18 @@ export class Programmer {
   }
 
   async run(image?: HexImage): Promise<void> {
+    if (image && this.probe) throw new Error('验证模式禁止写入。');
     if (image && (image.bytes.length > CAPACITY || image.bytes.length < 512 ||
       image.bytes.length % 512 !== 0 || image.length > image.bytes.length || image.used < 1)) {
       throw new Error('固件长度异常，未擦写。');
     }
     if (image && image.bytes.length > this.expected.capacity) throw new Error('文件超过所选芯片容量，未擦写。');
     const target = await this.sync();
-    if (image && target.id !== this.expected.id) {
+    this.detectedProfile = target.clockProfile();
+    if ((image || this.probe) && target.id !== this.expected.id) {
       throw new Error('选中 ' + this.expected.name + '，实际检测到 ' + getChip(target.id).name + '。未擦写，请确认型号。');
     }
-    if (image && this.soft && this.profile && target.clockProfile() !== this.profile) {
+    if (image && this.profile && target.clockProfile() !== this.profile) {
       const advice = target.clockHint() ? '请改选 ' + target.clockHint() + ' 后重新编译。' :
         '本次未能确认时钟，请使用手动模式。';
       throw new Error('软复位时钟不匹配，未擦写。' + advice);
@@ -308,7 +338,10 @@ export class Programmer {
     this.check();
     if (!image) {
       await this.finish();
-      this.report('检测通过，未擦写', this.detail, 100);
+      if (this.probe) {
+        this.report(this.acknowledged ? '监听与 ISP 验证通过，未擦写' : '已进入 ISP，未擦写',
+          (this.acknowledged ? '' : '未见监听标记，旧版固件也可能如此。') + this.detail, 100);
+      } else this.report('检测通过，未擦写', this.detail, 100);
       return;
     }
 
@@ -349,6 +382,10 @@ export class Programmer {
       await this.command([0x8d, target.options, 0xff, 0xff, 0xff], 0x8d);
     }
     await this.finish();
+    if (this.profile) {
+      this.report('烧录完成 · 已写入监听固件', '各块应答校验通过。程序运行后可点「验证软复位」，无需重新上电。', 100);
+      return;
+    }
     this.report('烧录完成', this.modern ? '所有数据块已应答，请检查板上程序。' :
       '所有数据块的应答校验和均匹配，请检查板上程序。', 100);
   }

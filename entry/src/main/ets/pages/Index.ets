@@ -16,6 +16,7 @@ class Request {
   boot: number = 0;
   rate: number = 0;
   soft: boolean = false;
+  probe: boolean = false;
   profile: string = '';
   bits: number = 8;
   parity: string = 'N';
@@ -158,13 +159,15 @@ struct Index {
       if (op === 'connect') { await this.serial(req); return; }
       if (op === 'detect') { await this.program(req); return; }
       if (op === 'flash') {
+        if (req.probe === true) throw new Error('验证模式禁止写入。');
         const chip = getChip(req.chip);
         const image = parseHex(req.body, chip.capacity);
         this.pending = true;
         this.getUIContext().showAlertDialog({
           title: '确认覆盖原程序？',
           message: chip.name + '  ·  ' + req.name.slice(0, 80) + '  ·  ' + image.used +
-            ' 字节' + (req.soft === true ? '\n将向串口发送软复位指令，首次使用可能仍需重上电。' : '') +
+            ' 字节' + (req.soft === true ? '\n将向当前串口发送软复位指令。' :
+              req.profile ? '\n首次写入监听固件。请等界面提示后，再开关一次单片机电源。' : '') +
             '\n请确认程序适用并已备份。芯片设置可能导致 EEPROM 随擦除丢失。开始后请保持前台和供电。',
           primaryButton: { value: '取消', action: () => { this.dismiss(); } },
           secondaryButton: { value: '确认烧录', fontColor: '#B23E2B', action: () => {
@@ -201,9 +204,10 @@ struct Index {
       if (token !== this.session || !this.foreground) throw new Error('已取消，未擦写。');
       const task = new Programmer(port, (label: string, detail: string, value: number) => {
         this.emit('progress', label, detail, value);
-      }, req.chip, req.boot, req.rate, req.soft === true, req.profile || '');
+      }, req.chip, req.boot, req.rate, req.soft === true, req.profile || '', req.probe === true);
       this.task = task;
       await task.run(image);
+      this.emit('target', task.detectedProfile, task.acknowledged ? 'ack' : '');
     } catch (err) {
       const detail = (err as Error).message || '检查 USB 连接及供电。';
       this.emit('error', detail + (this.task?.writing ?

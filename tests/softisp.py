@@ -17,10 +17,13 @@ with TemporaryDirectory() as d:
         ('restart after noise',b'\x00'+key[:3]+key,True),
     ]:
         data.write_bytes(stream)
-        result=subprocess.run(['s51','-q','-t','C52','-X','11.0592M','-S','in='+str(data),'-c','-',str(firmware)],
+        reply=Path(d)/'reply.bin'
+        reply.write_bytes(b'')
+        result=subprocess.run(['s51','-q','-t','C52','-X','11.0592M','-S','in='+str(data)+',out='+str(reply),'-c','-',str(firmware)],
             input='uart0_check_often=1\nstep 105000\nds 0x98 0x99\nds 0xa0 0xa0\nds 0xe7 0xe7\nquit\n',
             capture_output=True,text=True,timeout=6,check=True).stdout
         assert '0xa0 fe' in result,result
         assert ('0xe7 60' if reset else '0xe7 00') in result,result
         assert ('0x98 00' if reset else '0x98 50') in result,result
+        assert reply.read_bytes()==(b'\xa5\x5a' if reset else b''),reply.read_bytes()
         print('PASS 8052 UART',name, 'P2=FE, ISP_CONTR='+('60' if reset else '00'))

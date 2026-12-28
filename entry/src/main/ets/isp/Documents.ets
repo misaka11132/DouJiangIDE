@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 
@@ -13,6 +13,66 @@ export class Document {
     this.name = name;
     this.body = b64.encodeToStringSync(bytes);
   }
+}
+
+// Only traverse a folder granted by the system picker. No paths are accepted
+// from the WebView, and no permission or local path is persisted.
+class FolderImport {
+  files: Document[] = [];
+  private total: number = 0;
+  private count: number = 0;
+
+  async scan(path: string, prefix: string, depth: number): Promise<void> {
+    if (depth > 12) throw new Error('目录层级过深，请选择较小的子文件夹。');
+    const names = await fs.listFile(path, { recursion: false, listNum: 2049 });
+    this.count += names.length;
+    if (this.count > 2048) throw new Error('文件夹过大，请单独选择课程子目录或打包为 ZIP。');
+    for (const name of names.sort()) {
+      if (!name || name.startsWith('.') || /[\\/]/.test(name) || name === 'node_modules' || name === '__MACOSX') continue;
+      const child = path + '/' + name;
+      const info = await fs.lstat(child);
+      if (info.isSymbolicLink()) continue;
+      if (info.isDirectory()) {
+        await this.scan(child, prefix + '/' + name, depth + 1);
+      } else if (info.isFile() && /\.(c|h|uvproj)$/i.test(name)) {
+        if (this.files.length >= 224) throw new Error('一次最多导入 224 个源码、头文件和工程描述。');
+        const file = await fs.open(child, fs.OpenMode.READ_ONLY);
+        try {
+          const size = (await fs.stat(file.fd)).size;
+          this.total += size;
+          if (size < 0 || size > 524288 || this.total > limit) throw new Error('文件过大，请仅导入所需源码，合计不超过 2 MiB。');
+          const data = new ArrayBuffer(size);
+          if (size && await fs.read(file.fd, data) !== size) throw new Error('读取不完整，请下载到本地后重试。');
+          this.files.push(new Document(prefix + '/' + name, new Uint8Array(data)));
+        } finally {
+          await fs.close(file);
+        }
+      }
+    }
+  }
+}
+
+export async function selectFolder(ctx: common.UIAbilityContext): Promise<Document[]> {
+  const options = new picker.DocumentSelectOptions();
+  if (canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+    options.selectMode = picker.DocumentSelectMode.FOLDER;
+  } else {
+    throw new Error('此设备不支持文件夹选择，请把文件夹压成 ZIP 后打开。');
+  }
+  options.maxSelectNumber = 1;
+  const paths = await new picker.DocumentViewPicker(ctx).select(options);
+  if (!paths.length) return [];
+  const chosen = new fileUri.FileUri(paths[0]);
+  const path = chosen.path.replace(/\/+$/, '');
+  if (!path || !chosen.name || !path.startsWith('/')) throw new Error('请选取本地源码文件夹或打开 ZIP。');
+  const batch = new FolderImport();
+  try {
+    await batch.scan(path, chosen.name, 0);
+  } catch (err) {
+    throw new Error(((err as Error).message || '无法读取所选文件夹') + ' 也可将目录压成 ZIP 后打开。');
+  }
+  if (!batch.files.length) throw new Error('所选文件夹中未找到 .c 或 .h 文件。');
+  return batch.files;
 }
 
 export async function selectDocuments(ctx: common.UIAbilityContext): Promise<Document[]> {
@@ -59,7 +119,7 @@ export async function saveDocument(ctx: common.UIAbilityContext, name: string, b
 
 // Never accept a path from Web content. One atomic, sandbox-private recovery copy.
 export function saveDraft(ctx: common.UIAbilityContext, text: string): void {
-  if (!text.length || text.length > 1400000) throw new Error('工程过大，请立即导出 ZIP 保存。');
+  if (!text.length || text.length > 1400000) throw new Error('工作区过大，请立即导出 ZIP 保存。');
   const file = ctx.filesDir + '/project.json';
   const tmp = fs.openSync(file + '.part', fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
   try {

@@ -45,8 +45,53 @@ export function decode(bytes) {
     return { s: new TextDecoder('gb18030', { fatal: true }).decode(bytes), gbk: true };
   }
 }
-function basename(s) {
+export function basename(s) {
   return s.split(/[\\/]/).pop();
+}
+const directory = (s) => (s.includes('/') ? s.slice(0, s.lastIndexOf('/')) : '');
+export const validFolder = /^[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,50}$/;
+const validSegment = /^[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}$/;
+export function validPath(n) {
+  if (typeof n !== 'string' || n.length > 240 || !validSource.test(basename(n))) return false;
+  const path = n.split('/');
+  return path.length <= 13 && path.slice(0, -1).every((x) => validSegment.test(x) && !/[. ]$/.test(x));
+}
+export function safeTitle(s) {
+  const title = s
+    .replace(/[^\w\u3400-\u9fff. -]/g, '_')
+    .slice(0, 50)
+    .trim()
+    .replace(/[ .]+$/, '');
+  if (!title) return 'C51_Project';
+  return /^[\w\u3400-\u9fff]/.test(title) ? title : 'C51_' + title.slice(0, 46);
+}
+export function uniqueName(name, folders) {
+  const occupied = new Set(folders.map((x) => x.name.toLowerCase()));
+  const base = safeTitle(name);
+  let next = base,
+    i = 2;
+  while (occupied.has(next.toLowerCase())) next = base.slice(0, 45) + '_' + i++;
+  return next;
+}
+export function checkFolder(files) {
+  const names = Object.keys(files);
+  if (!names.length || names.length > 48 || names.filter((f) => /\.c$/i.test(f)).length > 16)
+    throw Error('每个编译目录最多 16 个 C 文件，连同头文件最多 48 个。');
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw Error('同一目录已有同名文件。');
+  if (names.some((n) => !validPath(n) || typeof files[n] !== 'string'))
+    throw Error('路径或文件名无效，请使用简短的 .c 和 .h 文件名。');
+  const keys = new Set(names.map((n) => n.toLowerCase()));
+  for (let name of names) {
+    while ((name = directory(name))) if (keys.has(name.toLowerCase())) throw Error('文件与子目录重名。');
+  }
+}
+export function checkSpace(folders) {
+  if (
+    folders.length > 32 ||
+    folders.reduce((s, p) => s + Object.keys(p.files).length, 0) > 192 ||
+    JSON.stringify(folders).length > 1220000
+  )
+    throw Error('工作区最多 32 个文件夹、192 个文件和约 120 万字符。请先备份并移除不需要的目录。');
 }
 function xmlProject(content) {
   if (/<!DOCTYPE|<!ENTITY/i.test(content)) throw Error('工程 XML 包含不支持的外部声明。');
@@ -55,76 +100,143 @@ function xmlProject(content) {
   const target = xml.querySelector('Target');
   if (!target) throw Error('工程中没有 Target。');
   const names = [...target.querySelectorAll('File')].map((el) =>
-    basename((el.querySelector('FilePath,FileName')?.textContent || '').trim()).toLowerCase(),
+    (el.querySelector('FilePath')?.textContent || el.querySelector('FileName')?.textContent || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^(\.\/)+/, '')
+      .toLowerCase(),
   );
   return { names, chip: target.querySelector('Device')?.textContent || 'C51' };
 }
-export function readProject(items) {
-  if (items.reduce((n, f) => n + f.data.length, 0) > 2097152) throw Error('导入文件合计不能超过 2 MiB。');
-  if (items.length === 1 && /\.(hex|ihx)$/i.test(items[0].name)) {
-    return { hex: decode(items[0].data).s, name: items[0].name };
-  }
-  let title = '',
-    zip = false;
-  if (items.some((i) => /\.zip$/i.test(i.name))) {
-    if (items.length !== 1) throw Error('每次请选择一个工程 ZIP。');
-    title = items[0].name.slice(0, -4);
-    zip = true;
-    let bytes = 0,
-      count = 0;
-    const extracted = unzipSync(items[0].data, {
-      filter: (f) => {
-        if (!/\.(c|h|uvproj)$/i.test(f.name) || /(^|\/)(__MACOSX|\.git|node_modules)\//.test(f.name))
-          return false;
-        if (f.originalSize > 500000 || (bytes += f.originalSize) > 1000000 || ++count > 49)
-          throw Error('压缩包中的工程过大。');
-        return true;
-      },
-    });
-    items = Object.entries(extracted).map(([name, data]) => ({ name: basename(name), data }));
+function readGroup(items, title, whole, folder) {
+  const configs = items.filter((f) => /\.uvproj$/i.test(f.name));
+  // Folder mode is a source import. It does not silently discard .c files
+  // excluded from a Keil target. ZIP imports still honour a single manifest.
+  if (!folder && configs.length > 1) throw Error('一个目录中有多个 .uvproj，请直接添加源码文件夹。');
+  const manifest = !folder && configs[0];
+  const target = manifest && xmlProject(decode(manifest.data).s);
+  const sources = items.filter((f) => /\.[ch]$/i.test(f.name));
+  const wanted = new Set();
+  if (target) {
+    for (const n of target.names.filter((n) => n.endsWith('.c'))) {
+      const path = directory(manifest.name);
+      const hit = sources.find((f) => f.name.toLowerCase() === (path ? path.toLowerCase() + '/' : '') + n);
+      const matches = hit ? [hit] : sources.filter((f) => basename(f.name).toLowerCase() === basename(n));
+      if (matches.length !== 1) throw Error('无法唯一定位 ' + n + '，请检查 .uvproj 与源码的相对路径。');
+      wanted.add(matches[0].name);
+    }
   }
   const result = fresh();
   result.files = {};
-  let target;
-  for (const { name, data } of items) {
-    if (/\.uvproj$/i.test(name)) {
-      if (target) throw Error('存在多个 .uvproj，请单独打包需要的工程。');
-      target = xmlProject(decode(data).s);
-      title = title || name.slice(0, -7);
-    }
-  }
-  let used = 0,
-    enc = false;
-  const seen = new Set();
-  for (const { name, data } of items) {
-    if (!/\.[ch]$/i.test(name)) continue;
-    const key = name.toLowerCase();
-    if (target && key.endsWith('.c') && !target.names.includes(key)) continue;
-    if (seen.has(key)) throw Error('多个目录下有同名文件 ' + name + '，请先重命名。');
-    if (!validSource.test(name)) throw Error('请缩短文件名或去掉特殊符号 ' + name);
-    seen.add(key);
+  let used = 0;
+  for (const { name, data } of sources) {
+    if (target && /\.c$/i.test(name) && !wanted.has(name)) continue;
+    if (!validPath(name)) throw Error('请缩短文件名或去掉特殊符号 ' + name);
     const { s, gbk } = decode(data);
-    enc ||= gbk;
+    result.gbk ||= gbk;
     if (s.includes('\0') || s.length > 262144 || (used += s.length) > 512000)
       throw Error('源码过大或包含二进制内容。');
     result.files[name] = s.replace(/\r\n?/g, '\n');
   }
   const names = Object.keys(result.files);
-  if (target) {
-    const missing = target.names.filter((n) => n.endsWith('.c') && !seen.has(n));
-    if (missing.length)
-      throw Error('缺少 ' + missing.join('、') + '。请将 .uvproj 和源码一起打包成 ZIP 打开。');
-  }
-  if (!names.length) throw Error('请选择 .c、.h、工程 ZIP 或独立 HEX 文件。');
-  if (names.length > 48 || names.filter((f) => /\.c$/i.test(f)).length > 16)
-    throw Error('工程上限为 16 个 C 文件、48 个源文件及头文件。');
-  result.name =
-    (title || names[0].slice(0, -2)).replace(/[^\w\u3400-\u9fff. -]/g, '_').slice(0, 50) || 'C51_Project';
-  if (!/^[\w\u3400-\u9fff]/.test(result.name)) result.name = 'C51_' + result.name.slice(0, 46);
+  if (!names.length) throw Error('请选择 .c、.h、源码文件夹、ZIP 或独立 HEX 文件。');
+  checkFolder(result.files);
+  result.name = safeTitle(
+    title || (manifest && basename(manifest.name).slice(0, -7)) || basename(names[0]).slice(0, -2),
+  );
   result.active =
-    names.find((f) => /^main\.c$/i.test(f)) || names.find((f) => /\.c$/i.test(f)) || names[0];
-  result.gbk = enc;
-  return { project: result, device: target?.chip, whole: zip || !!target };
+    names.find((f) => /^main\.c$/i.test(basename(f))) || names.find((f) => /\.c$/i.test(f)) || names[0];
+  return { project: result, device: target?.chip, whole: whole || !!target };
+}
+export function readFolders(items, folder = false) {
+  if (items.reduce((n, f) => n + f.data.length, 0) > 2097152) throw Error('一次最多导入 2 MiB。');
+  if (items.length === 1 && /\.(hex|ihx)$/i.test(items[0].name) && !folder)
+    return [{ hex: decode(items[0].data).s, name: items[0].name }];
+  let title = '',
+    zip = false;
+  if (items.some((i) => /\.zip$/i.test(i.name))) {
+    if (items.length !== 1) throw Error('请逐次添加 ZIP。每个 ZIP 可以包含多个目录。');
+    title = items[0].name.slice(0, -4);
+    zip = true;
+    let bytes = 0,
+      count = 0;
+    const paths = new Set();
+    const extracted = unzipSync(items[0].data, {
+      filenameDecoder: (b) => decode(b).s,
+      filter: (f) => {
+        if (!/\.(c|h|uvproj)$/i.test(f.name) || /(^|[\\/])(__MACOSX|\.git|node_modules)[\\/]/.test(f.name))
+          return false;
+        if (f.originalSize > 524288 || (bytes += f.originalSize) > 2097152 || ++count > 224)
+          throw Error('ZIP 中源码过多。');
+        if (paths.has(f.name)) throw Error('压缩包内文件重复 ' + f.name);
+        paths.add(f.name);
+        return true;
+      },
+    });
+    items = Object.entries(extracted).map(([name, data]) => ({ name, data }));
+  }
+  const seen = new Set();
+  items = items
+    .filter((f) => /\.(c|h|uvproj)$/i.test(f.name))
+    .map((f) => {
+      const name = f.name.replace(/\\/g, '/').replace(/^(\.\/)+/, '');
+      if (name.length > 420 || name.split('/').some((s) => !s || s === '..' || s === '.' || /[:\0]/.test(s)))
+        throw Error('目录路径无效 ' + name);
+      if (seen.has(name.toLowerCase())) throw Error('同名文件冲突 ' + name);
+      seen.add(name.toLowerCase());
+      return { name, data: f.data };
+    });
+  if (!items.length || items.length > 224) throw Error('请选择包含 .c 或 .h 的目录，最多 224 个相关文件。');
+  const prefix = items[0].name.split('/')[0] + '/';
+  if ((folder || zip) && items.every((f) => f.name.startsWith(prefix))) {
+    if (folder) title = prefix.slice(0, -1);
+    for (const f of items) f.name = f.name.slice(prefix.length);
+  }
+  // The longest matching root owns a file. A Keil manifest owns its src/
+  // main.c. Sibling examples get separate build inputs and may reuse names.
+  const roots = new Set(items.filter((f) => /\.uvproj$/i.test(f.name)).map((f) => directory(f.name)));
+  const under = (name, root) => !root || name.startsWith(root + '/');
+  const manifests = [...roots];
+  const mains = items.filter((f) => {
+    if (!/\.c$/i.test(f.name) || manifests.some((r) => under(f.name, r))) return false;
+    if (/^main\.c$/i.test(basename(f.name))) return true;
+    const body = new TextDecoder()
+      .decode(f.data)
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\]|\\.)*"/g, ' ');
+    return /\bmain\s*\(\s*(?:void\s*)?\)\s*\{/.test(body);
+  });
+  if (mains.length > 1 || roots.size) {
+    for (const m of mains) {
+      let dir = directory(m.name);
+      const parent = directory(dir);
+      // Keep the sibling include/ directory with e.g. lesson1/src/main.c.
+      if (
+        parent &&
+        /^(src|sources?|user)$/i.test(basename(dir)) &&
+        !mains.some((other) => other !== m && under(other.name, parent)) &&
+        !manifests.some((root) => under(root, parent))
+      )
+        dir = parent;
+      roots.add(dir);
+    }
+  }
+  const groups = new Map();
+  const sorted = [...roots].sort((a, b) => b.length - a.length);
+  for (const f of items) {
+    const owner = sorted.find((root) => under(f.name, root)) || '';
+    if (!groups.has(owner)) groups.set(owner, []);
+    groups.get(owner).push({ name: owner ? f.name.slice(owner.length + 1) : f.name, data: f.data });
+  }
+  const output = [];
+  for (const [root, group] of groups) {
+    if (!group.some((f) => /\.[ch]$/i.test(f.name))) continue;
+    output.push(readGroup(group, basename(root) || title, zip || folder, folder));
+  }
+  if (!output.length) throw Error('目录中缺少 .c 或 .h 源文件。');
+  return output;
+}
+export function readProject(items) {
+  return readFolders(items)[0];
 }
 // Project export intentionally emits a clean first-target file list. No launch commands,
 // absolute paths, vendor binaries or macros from an untrusted project are executed or copied.
@@ -136,11 +248,11 @@ function projectXML(p, cap) {
     .map(
       (n) =>
         '<File><FileName>' +
-        n +
+        basename(n) +
         '</FileName><FileType>' +
         (/\.c$/i.test(n) ? 1 : 5) +
         '</FileType><FilePath>.\\' +
-        n +
+        n.replaceAll('/', '\\') +
         '</FilePath></File>',
     )
     .join('\n');
@@ -168,6 +280,16 @@ export function archive(p, cap, hex) {
     files[name] = encode(text.replace(/\n/g, '\r\n'), p.gbk);
   files[p.name + '.uvproj'] = utf(projectXML(p, cap));
   if (hex) files['main.hex'] = utf(hex);
+  return zipSync(files, { level: 6 });
+}
+export function workspaceArchive(folders, capacity) {
+  const files = {};
+  for (const p of folders) {
+    const prefix = p.name + '/';
+    for (const [name, text] of Object.entries(p.files))
+      files[prefix + name] = encode(text.replace(/\n/g, '\r\n'), p.gbk);
+    files[prefix + p.name + '.uvproj'] = utf(projectXML(p, capacity(p.chip)));
+  }
   return zipSync(files, { level: 6 });
 }
 export function serialBytes(s, format, suffix) {

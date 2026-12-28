@@ -127,11 +127,7 @@ test('Legacy and modern command framing agrees with recorded packets', () => {
   );
 });
 test('Corrupt frame and invalid length rejected', () => {
-  for (const bytes of [
-    hexBytes('68 00 06 80 EF 16'),
-    hexBytes('68 00 06 80 EE 00'),
-    hexBytes('68 00 00'),
-  ]) {
+  for (const bytes of [hexBytes('68 00 06 80 EF 16'), hexBytes('68 00 06 80 EE 00'), hexBytes('68 00 00')]) {
     const rx = new Receiver();
     rx.feed(bytes);
     assert.throws(() => rx.take(false, false));
@@ -267,6 +263,163 @@ for (const problem of ['sum', 'disconnect', 'config', 'new-nak'])
     assert.notEqual(progress, 100);
     assert.ok(!b.commands.find((x) => x[0] === 130 || x[0] === 255));
   });
+function sampleBoard(mode = 12, hz = 11059200) {
+  const status = oldStatus.slice();
+  status[17] = 0x66;
+  status[19] = mode === 12 ? 0xfd : 0xfc;
+  const ticks = Math.round((hz * 7) / (2400 * mode));
+  for (let i = 1; i <= 15; i += 2) {
+    status[i] = ticks >> 8;
+    status[i + 1] = ticks & 255;
+  }
+  const b = new Board(status);
+  const send = b.send.bind(b);
+  b.frames = [];
+  b.send = async (bytes) => {
+    b.frames.push([...bytes]);
+    if (b.frames.length === 1) assert.deepEqual([...bytes], S.SOFT_ISP);
+    else await send(bytes);
+  };
+  return b;
+}
+test('Opt-in STC89C52RC trigger, correct 12T / 6T detection, normal checks and write', async () => {
+  for (const [mode, hz, profile] of [
+    [12, 11059200, '11x12'],
+    [6, 11059200, '11x6'],
+    [12, 12000000, '12x12'],
+    [6, 12000000, '12x6'],
+  ]) {
+    const b = sampleBoard(mode, hz);
+    const target = new Target(b.status);
+    assert.equal(target.clockProfile(), profile);
+    assert.match(target.info(), /软复位参考/);
+    await new Programmer(b, () => {}, 0xf002, 2400, 2400, true, profile).run(image);
+    assert.deepEqual(b.frames[1], [127]);
+    assert.deepEqual(b.blocks.flat(), [...image.bytes]);
+    assert.equal(b.option, b.status[19]);
+  }
+});
+test('No erase for unsupported clock, incorrect soft profile or wrong chip', async () => {
+  for (const b of [sampleBoard(6), sampleBoard(12, 16000000), sampleBoard(12, 12000000)]) {
+    await assert.rejects(
+      new Programmer(b, () => {}, 0xf002, 2400, 2400, true, '11x12').run(image),
+      /时钟不匹配/,
+    );
+    assert.equal(b.erased, false);
+    assert.equal(b.commands.length, 0);
+  }
+  assert.throws(() => new Programmer(new Board(), () => {}, 0xf001, 2400, 2400, true), /仅支持/);
+  assert.throws(() => new Programmer(new Board(), () => {}, 0xf002, 4800, 2400, true), /2400/);
+});
+test('Soft cancellation before trigger sends no bytes', async () => {
+  const b = sampleBoard();
+  const task = new Programmer(
+    b,
+    (_, __, n) => {
+      if (n === 2) task.cancel();
+    },
+    0xf002,
+    2400,
+    2400,
+    true,
+  );
+  await assert.rejects(task.run(image), /取消/);
+  assert.equal(b.frames.length, 0);
+});
+test('No soft reply offers one manual fallback and times out without erasing', async () => {
+  const b = sampleBoard(),
+    frames = [],
+    events = [];
+  b.receive = async () => new Uint8Array();
+  b.send = async (bytes) => {
+    frames.push([...bytes]);
+  };
+  const saved = Date.now;
+  let now = 0;
+  try {
+    Date.now = () => (now += 300);
+    const task = new Programmer(b, (s) => events.push(s), 0xf002, 2400, 2400, true);
+    await assert.rejects(task.run(image), /未等到/);
+    assert.equal(task.writing, false);
+    assert.deepEqual(frames[0], S.SOFT_ISP);
+    assert.ok(frames.slice(1).every((a) => a.length === 1 && a[0] === 127));
+    assert.equal(events.filter((e) => e.includes('未收到软复位')).length, 1);
+  } finally {
+    Date.now = saved;
+  }
+});
+test('Folder picker recurses only in granted tree, filters non-source and symlinks, rejects oversize', async () => {
+  const disk = {
+    '/granted': ['a', 'b', 'readme', 'outside.c', '.git'],
+    '/granted/a': ['main.c', 'old.hex'],
+    '/granted/b': ['main.c', 'inc'],
+    '/granted/b/inc': ['led.h'],
+  };
+  let size = 2,
+    closed = 0;
+  const module = load('Documents.ets', {
+    '@kit.ArkTS': {
+      util: {
+        Base64Helper: class {
+          encodeToStringSync(b) {
+            return Buffer.from(b).toString('base64');
+          }
+        },
+      },
+    },
+    '@kit.CoreFileKit': {
+      fileUri: {
+        FileUri: class {
+          constructor(uri) {
+            assert.equal(uri, 'file://docs/granted');
+            this.path = '/granted';
+            this.name = 'C51';
+          }
+        },
+      },
+      fileIo: {
+        OpenMode: { READ_ONLY: 0 },
+        listFile: async (dir) => [...disk[dir]],
+        lstat: async (f) => ({
+          isSymbolicLink: () => f === '/granted/outside.c',
+          isDirectory: () => !!disk[f],
+          isFile: () => !disk[f],
+        }),
+        open: async (path) => ({ fd: path }),
+        close: async () => {
+          closed++;
+        },
+        stat: async () => ({ size }),
+        read: async () => 2,
+      },
+      picker: {
+        DocumentSelectMode: { FOLDER: 1 },
+        DocumentSelectOptions: class {},
+        DocumentViewPicker: class {
+          async select(options) {
+            assert.equal(options.selectMode, 1);
+            return ['file://docs/granted'];
+          }
+        },
+      },
+    },
+  });
+  try {
+    globalThis.canIUse = () => false;
+    await assert.rejects(module.selectFolder({}), /ZIP/);
+    globalThis.canIUse = () => true;
+    const docs = await module.selectFolder({});
+    assert.deepEqual(
+      docs.map((x) => x.name),
+      ['C51/a/main.c', 'C51/b/inc/led.h', 'C51/b/main.c'],
+    );
+    size = 600000;
+    await assert.rejects(module.selectFolder({}), /文件过大/);
+    assert.equal(closed, 4);
+  } finally {
+    delete globalThis.canIUse;
+  }
+});
 function mockUSB() {
   const track = { released: 0, closed: 0, commands: [], bad: false };
   const device = {

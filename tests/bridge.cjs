@@ -99,8 +99,7 @@ const { Index } = load(
     '../isp/Stc': S,
     '../isp/Hex': H,
   },
-  (s) =>
-    s.replace('@Entry\n@Component\nstruct Index', 'export class Index').split('  build() {')[0] + '}',
+  (s) => s.replace('@Entry\n@Component\nstruct Index', 'export class Index').split('  build() {')[0] + '}',
 );
 async function until(ok) {
   for (let k = 0; k < 100; k++) {
@@ -173,6 +172,17 @@ async function until(ok) {
   assert.equal(closed, 2);
   assert.ok(writes.slice(2).every((v) => v === 0x7f));
   console.log('PASS confirmed start and cancellation before erase');
+  writes.length = 0;
+  await call('flash', { ...opt, soft: true, profile: '11x12' });
+  assert.match(dialog.message, /软复位/);
+  assert.equal(writes.length, 0);
+  dialog.secondaryButton.action();
+  await until(() => writes.length >= S.SOFT_ISP.length);
+  await call('cancel');
+  await until(() => page.occupied === '');
+  assert.deepEqual(writes.slice(0, 8), S.SOFT_ISP);
+  assert.ok(writes.slice(8).every((x) => x === 127));
+  console.log('PASS native soft trigger only after explicit confirmation');
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

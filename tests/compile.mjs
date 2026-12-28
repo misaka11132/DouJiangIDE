@@ -58,3 +58,50 @@ await build(light.replace('LED1=0', 'miss=1'), false);
 await build(light.replace('reg52', 'missing'), false);
 await build('extern void missing(void);void main(){missing();}', false);
 console.log('PASS compiler checks');
+
+// 2.0.1 folder paths and opt-in soft ISP.
+const nested = {
+  'src/main.c': '#include <reg52.h>\n#include "../inc/led.h"\nvoid main(){LED=0;while(1){}}',
+  'inc/led.h': 'sbit LED=P2^0;',
+};
+assert.match(await build(nested), /C2A080FE/);
+await build({ '../main.c': light }, false);
+await build({ 'src/main.c': '#include "led.h"\nvoid main(){}', 'a/led.h': '', 'b/led.h': '' }, false);
+async function softBuild(files, clock = '11x12', chip = 0xf002) {
+  await self.onmessage({
+    data: { files: typeof files === 'string' ? { 'main.c': files } : files, compat: true, soft: clock, chip },
+  });
+  return msg;
+}
+for (const choice of ['11x12', '11x6', '12x12', '12x6']) {
+  const result = await softBuild(raw, choice);
+  assert.ok(result.ok, JSON.stringify(result.log));
+  assert.match(result.hex, /D54A495350A639C3/);
+  assert.match(result.hex, /:0300230002/);
+  if (choice === '11x12' && process.argv[4]) fs.writeFileSync(process.argv[4], result.hex);
+}
+assert.ok((await softBuild(nested)).ok);
+assert.ok((await softBuild('#include <reg52.h>\nvoid main(){unsigned char i=0;while(1) P2=i++;}')).ok);
+assert.equal((await softBuild(raw, '11x12', 0xf001)).ok, false);
+assert.equal((await softBuild(raw, 'unknown')).ok, false);
+for (const code of [
+  'SCON=0x50;',
+  'SBUF=0;',
+  'T2CON=0;',
+  'TH2=0;',
+  'EA=0;',
+  'P3_0=0;',
+  'sbit SERIAL=P3^1;SERIAL=0;',
+  'sfr mybuf=0x99; mybuf=0;',
+]) {
+  const q = await softBuild('#include <reg52.h>\nvoid main(){' + code + 'while(1){}}');
+  assert.ok(!q.ok && q.message.includes('冲突'), code + JSON.stringify(q));
+}
+for (const n of [4, 5]) {
+  const q = await softBuild({ 'main.c': light, 'isr.c': 'void isr(void) interrupt ' + n + ' {}' });
+  assert.ok(!q.ok && q.message.includes('冲突'));
+}
+assert.ok(!out.includes('D54A495350A639C3'));
+console.log(
+  'PASS nested C includes and opt-in soft ISP, four profiles, conflict checks, no injection by default',
+);

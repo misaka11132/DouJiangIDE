@@ -85,6 +85,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('#theme')
     for width,height in [(320,620),(360,740),(393,812),(600,740),(801,730),(820,740),(1024,650),(1380,920)]:
         p.set_viewport_size(dict(width=width,height=height))
+        p.wait_for_timeout(220)  # Wait for the 170 ms inspector transition and viewport resize.
         assert room(p),width
     print('PASS responsive layout (8 widths)')
     p.close()
@@ -118,8 +119,39 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.evaluate("sent.find(x=>x.op==='flash').body.includes('C2A080FE')")
     p.select_option('#chip',str(0xf104));assert p.is_disabled('#burn')
     print('PASS mock native flash payload and chip-change guard')
+    p.select_option('#chip',str(0xf002))
+    p.select_option('#soft','11x12')
+    p.click('#choices .primary')
+    wait(p,"document.querySelector('#fwInfo').textContent.includes('含软复位')")
+    p.click('#flash')
+    wait(p,"!document.querySelector('#flash').disabled")
+    q=p.evaluate("sent.filter(x=>x.op==='flash').at(-1)")
+    assert q['soft'] and q['profile']=='11x12' and q['boot']==2400 and 'D54A495350A639C3' in q['body']
+    p.select_option('#soft','')
+    assert p.is_disabled('#burn')
+    p.click('#openFolder')
+    assert p.evaluate("sent.some(x=>x.op==='folder')")
+    p.evaluate('''() => {
+      for (const [name,body] of [['实验一/src/main.c','#include "../inc/pin.h"\\nvoid main(){LED=0;while(1){}}'],
+                                 ['实验一/inc/pin.h','#include <reg52.h>\\nsbit LED=P2^3;'],
+                                 ['实验二/User/blink.c','void main(void){while(1){}}']]) {
+        djReceive('part',btoa(body)); djReceive('file','课程/'+name);
+      }
+      djReceive('opened','folder');
+    }''')
+    assert p.locator('.folderRoot').count()==3
+    assert p.locator('.fileName[title="实验二/User/blink.c"]').count()==1
+    assert p.locator('.fileName[title="实验一/inc/pin.h"]').count()==1
+    p.click('.fileName[title="实验一/src/main.c"]')
+    build(p)
+    p.click('#flash')
+    wait(p,"!document.querySelector('#flash').disabled")
+    q=p.evaluate("sent.filter(x=>x.op==='flash').at(-1)")
+    assert not q['soft'] and not q['profile'] and 'C2A380FE' in q['body']
+    print('PASS native simulated soft trigger, folder scan, separate src and inc, non-main.c entry')
     for width,height in [(360,740),(393,812),(600,740),(801,730),(820,740),(1024,650),(1380,920)]:
         p.set_viewport_size(dict(width=width,height=height))
+        p.wait_for_timeout(220)  # Wait for the 170 ms inspector transition and viewport resize.
         assert room(p),width
     p.close()
     b.close()

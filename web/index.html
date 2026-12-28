@@ -10,7 +10,7 @@
 <body>
 <div id="ide">
   <header>
-    <button id="treeBtn" title="工程文件" class="icon"><i data-i="PanelLeft"></i></button>
+    <button id="treeBtn" title="工作区" class="icon"><i data-i="PanelLeft"></i></button>
     <div class="logo">@@LOGO@@<b>豆浆<span>IDE</span></b></div>
     <span class="badge">C51</span>
     <div class="sep"></div>
@@ -24,24 +24,25 @@
     <button id="search" title="查找和替换  Ctrl+F" class="icon"><i data-i="Search"></i></button>
     <button id="theme" title="切换明暗主题" class="icon"><i data-i="Moon"></i></button>
     <div class="sep second"></div>
-    <button id="build" class="secondary" title="编译当前工程  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
+    <button id="build" class="secondary" title="编译当前文件夹  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
     <button id="flash" class="primary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
     <button id="rightBtn" class="icon" title="ISP 设置"><i data-i="Settings2"></i></button>
   </header>
   <main>
     <div id="shade"></div>
     <aside id="tree">
-      <div class="sectionHead"><strong>工程</strong><div class="grow"></div>
-        <button id="newProject" class="icon" title="新建工程"><i data-i="FolderPlus"></i></button>
+      <div class="sectionHead"><strong>工作区</strong><div class="grow"></div>
+        <button id="newProject" class="icon" title="新建文件夹"><i data-i="FolderPlus"></i></button>
         <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
         <button id="hideTree" title="收起" class="icon narrow"><i data-i="X"></i></button>
       </div>
-      <div class="rootTitle"><i data-i="ChevronDown"></i><i data-i="FolderOpen"></i><span id="title"></span></div>
+      <button id="openFolder" class="subtle"><i data-i="FolderOpen"></i>添加文件夹</button>
       <div id="files"></div>
       <div id="fileActions">
         <button id="saveSource" class="quiet"><i data-i="FileDown"></i>导出当前文件</button>
-        <button id="saveZip" class="quiet"><i data-i="FolderArchive"></i>导出工程 ZIP</button>
-        <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或工程</button>
+        <button id="saveZip" class="quiet"><i data-i="FolderArchive"></i>导出当前目录 ZIP</button>
+        <button id="saveAll" class="quiet"><i data-i="FolderArchive"></i>备份工作区 ZIP</button>
+        <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或 ZIP</button>
       </div>
       <section class="config">
         <h3>编译配置</h3>
@@ -54,6 +55,7 @@
     <article>
       <section id="source">
         <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="empty" hidden><i data-i="FilePlus2"></i><b>没有打开的标签</b><span>已关闭的文件仍保留在工作区</span><div><button id="showFiles" class="secondary">浏览文件</button><button id="reopen" class="subtle">重新打开</button></div></div>
         <div id="editor"></div>
         <div id="touchKeys"><button data-key="tab">⇥</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
       </section>
@@ -100,7 +102,17 @@
         <div class="device"><i data-i="Usb"></i><div><b id="usb">CH340</b><span id="usbNote">自动识别串口</span></div><span class="signal"></span></div>
         <label>芯片型号<select id="chip"></select></label>
         <div class="rates"><label>握手波特率<select id="boot"></select></label><label>下载波特率<select id="rate"></select></label></div>
-        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
+        <div id="entryMode">
+          <label>进入 ISP<select id="soft">
+            <option value="">手动重新上电</option>
+            <option value="11x12">软复位 · 11.0592 MHz / 12T</option>
+            <option value="11x6">软复位 · 11.0592 MHz / 6T</option>
+            <option value="12x12">软复位 · 12 MHz / 12T</option>
+            <option value="12x6">软复位 · 12 MHz / 6T</option>
+          </select></label>
+          <p id="softHelp" hidden></p>
+        </div>
+        <button id="detect"  class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
       </div>
       <section class="firmware">
         <h3>程序文件</h3>
@@ -119,10 +131,11 @@
     <span id="pos"></span><span id="codec">UTF-8</span><span class="footMode">C51</span>
   </footer>
 </div>
+<input type="file" id="folderPicker" multiple webkitdirectory hidden>
 <input type="file" id="picker" multiple accept=".zip,.uvproj,.c,.h,.hex,.ihx" hidden>
 <div id="toast" role="status" hidden></div>
 <div id="veil" hidden><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="question">
-  <h2 id="question"></h2><p id="explain"></p><input hidden id="answer" maxlength="56" autocomplete="off">
+  <h2 id="question"></h2><p id="explain"></p><input hidden id="answer" maxlength="240" autocomplete="off">
   <div id="choices"></div>
 </div></div>
 <script type="application/octet-stream" id="engine">@@ENGINE@@</script>

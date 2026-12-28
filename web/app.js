@@ -18,15 +18,23 @@ import {
 } from './ui.js';
 import {
   starter,
-  validSource,
+  validPath,
+  validFolder,
+  safeTitle,
+  uniqueName,
+  basename,
+  checkFolder,
+  checkSpace,
+  workspaceArchive,
   fresh,
   encode,
   decode64,
   base64,
   utf,
   archive,
-  readProject,
+  readFolders,
 } from './files.js';
+import { keyOf, locate, decodeWorkspace, appendFolders, drawWorkspace } from './workspace.js';
 import { startEditor } from './editor.js';
 import { initSerial } from './serial.js';
 import { CHIPS, BOOT_RATES, ISP_RATES, getChip } from '../entry/src/main/ets/isp/Stc.ts';
@@ -34,6 +42,10 @@ import { parseHex } from '../entry/src/main/ets/isp/Hex.ts';
 initIcons();
 initPanels();
 let project = fresh(),
+  folders = [project],
+  tabs = [],
+  folded = new Set(),
+  active = '',
   native = false,
   started = false,
   reading = false,
@@ -71,8 +83,8 @@ const post = (op, data = {}) => {
 const editor = startEditor(
   $('editor'),
   (name, s) => {
-    if (!name) return;
-    project.files[name] = s;
+    if (!name || name !== active) return;
+    project.files[project.active] = s;
     changed();
   },
   (l, c) => text('pos', '行 ' + l + '，列 ' + c),
@@ -85,10 +97,17 @@ function toastError(e) {
 function save(show = false) {
   clearTimeout(autoSave);
   try {
-    const content = JSON.stringify({ project, font, night });
-    if (content.length > 1300000) throw Error('草稿过大，请用导出工程 ZIP 备份。');
+    const content = JSON.stringify({
+      folders,
+      current: project.name,
+      tabs,
+      folded: [...folded],
+      font,
+      night,
+    });
+    if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
     if (native) {
-      if (!post('draft', { body: content })) throw Error('保存失败，请立即导出工程 ZIP。');
+      if (!post('draft', { body: content })) throw Error('保存失败，请立即备份工作区 ZIP。');
     } else {
       localStorage.setItem('doujiang.ide.v2', content);
       saved();
@@ -96,11 +115,11 @@ function save(show = false) {
     if (show) toast(native ? '正在保存本地草稿' : '已保存到本地草稿');
   } catch (e) {
     text('state', '请导出 ZIP 备份');
-    if (show || native) toast('本地存储不可用，请导出工程 ZIP。');
+    if (show || native) toast('本地存储不可用，请备份工作区 ZIP。');
   }
 }
 function saved() {
-  if (dirty) return;
+  if (dirty || buildTask) return;
   text('state', '本地草稿已保存');
 }
 function schedule() {
@@ -123,35 +142,32 @@ function prefs() {
 function recover(content) {
   if (started) return;
   started = true;
+  let first = project.active;
   if (content)
     try {
-      const state = JSON.parse(content),
-        p = state.project;
-      if (
-        !p.files ||
-        !Object.prototype.hasOwnProperty.call(p.files, p.active) ||
-        Object.entries(p.files).some(([name, s]) => !validSource.test(name) || typeof s !== 'string')
-      )
-        throw Error();
-      getChip(p.chip);
-      project = p;
+      const state = JSON.parse(content);
+      const w = decodeWorkspace(state, getChip);
+      ({ project, folders, tabs, folded } = w);
+      first = w.active;
       font = Math.min(24, Math.max(12, +state.font || 16));
       night = !!state.night;
     } catch {
-      toast('草稿无法读取，已打开新工程。');
+      toast('草稿无法读取，请导入备份。');
     }
   prefs();
-  loadProject(project, false);
+  applyFolder(project);
+  if (first) selectFile(first, project, true);
+  else drawFiles();
   log('SDCC 4.2.0  ·  MCS-51  ·  离线编译器就绪', 'ok');
-  log(content ? '恢复工程  ' + project.name : '已打开  ' + project.active + '    按 F7 编译');
-  text('state', content ? '已恢复草稿' : '本地工程');
+  log(content ? '恢复工作区  ' + project.name : '已打开  ' + project.active + '    按 F7 编译');
+  text('state', content ? '已恢复草稿' : '本地工作区');
 }
 function changed() {
   rev++;
   if (firmware) {
     firmware = null;
     paintFirmware();
-    log('工程已修改，已清除待烧录文件。', 'warn');
+    log('编译内容已更改，已清除待烧录文件。', 'warn');
   }
   schedule();
   update();
@@ -163,94 +179,192 @@ function stopCompile() {
   buildTask = null;
   update();
 }
-function loadProject(p, saveIt = true) {
-  stopCompile();
+function applyFolder(p) {
+  if (p !== project) {
+    stopCompile();
+    firmware = null;
+    rev++;
+    $('output').replaceChildren();
+    log('当前编译目录  ' + p.name + '  ·  ' + getChip(p.chip).name);
+    if (native) stage('等待操作', '已切换文件夹，请确认目标型号。');
+  }
   project = p;
   $('chip').value = String(p.chip);
   $('language').value = p.compat ? '1' : '0';
   $('encoding').value = p.gbk ? '1' : '0';
   text('codec', p.gbk ? 'GBK' : 'UTF-8');
-  text('title', p.name);
-  $('title').title = p.name;
   text('footChip', chip().name);
-  firmware = null;
-  rev++;
-  selectFile(p.active, true);
   paintFirmware();
-  update();
-  if (saveIt) persist();
 }
-function selectFile(name, reset = false) {
-  if (!Object.prototype.hasOwnProperty.call(project.files, name)) return;
-  project.active = name;
-  editor.show(name, project.files[name], reset);
+function selectFile(name, p = project, initial = false) {
+  if (isp || !folders.includes(p) || !Object.hasOwn(p.files, name)) return;
+  const key = keyOf(p, name);
+  if (!tabs.includes(key)) tabs.push(key);
+  if (key !== active) {
+    applyFolder(p);
+    p.active = name;
+    active = key;
+    editor.show(key, p.files[name]);
+    $('editor').hidden = false;
+    editor.resize();
+  }
+  if (!initial) {
+    let prefix = p.name;
+    for (const part of name.split('/')) {
+      folded.delete(prefix + '/');
+      folded.delete(prefix);
+      prefix += '/' + part;
+    }
+    closeSides();
+    article.classList.remove('big');
+    schedule();
+  }
   drawFiles();
-  closeSides();
-  article.classList.remove('big');
-  if (!reset) schedule();
 }
 function drawFiles() {
-  $('files').replaceChildren();
-  $('tabs').replaceChildren();
-  for (const name of Object.keys(project.files)) {
-    const row = el('div', 'file' + (name === project.active ? ' active' : ''));
-    const ext = el('span', 'ext ' + name.slice(-1).toLowerCase(), name.slice(-1).toUpperCase());
-    const file = el('button', 'fileName');
-    file.append(ext, el('span', '', name));
-    file.title = name;
-    file.onclick = () => selectFile(name);
-    const rename = el('button', 'icon'),
-      del = el('button', 'icon');
-    rename.title = '重命名';
-    del.title = '删除';
-    rename.append(icon('Pencil'));
-    del.append(icon('Trash2'));
-    rename.onclick = () => newFile(name);
-    del.onclick = () => deleteFile(name);
-    row.append(file, rename, del);
-    $('files').append(row);
-    const tab = el('button', name === project.active ? 'current' : '');
-    tab.append(ext.cloneNode(true), name);
-    tab.onclick = file.onclick;
-    $('tabs').append(tab);
+  drawWorkspace({
+    folders,
+    project,
+    active,
+    tabs,
+    folded,
+    select: selectFile,
+    close: closeTab,
+    rename: newFile,
+    deleteFile,
+    remove: removeFolder,
+    schedule,
+  });
+  $('empty').hidden = !!active;
+  $('editor').hidden = !active;
+  $('touchKeys').hidden = !active;
+  if (!active) text('pos', '');
+  update();
+}
+function chooseNext(index) {
+  const next = locate(folders, tabs[Math.min(index, tabs.length - 1)]);
+  if (next) selectFile(next.file, next.folder);
+  else {
+    active = '';
+    stopCompile();
+    if (firmware && !firmware.manual) {
+      firmware = null;
+      paintFirmware();
+    }
+    editor.show('', '');
+    drawFiles();
+    schedule();
   }
-  $('tabs').querySelector('.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function closeTab(key) {
+  if (isp) return;
+  const index = tabs.indexOf(key);
+  if (index < 0) return;
+  tabs.splice(index, 1);
+  // Source and its undo history stay in the workspace.
+  if (active === key) chooseNext(index);
+  else {
+    drawFiles();
+    schedule();
+  }
 }
 async function newFile(old) {
-  if (isp) return;
+  if (isp || buildTask) return;
+  const p = project;
   const name = await ask(
     old ? '重命名文件' : '新建文件',
-    '使用 .c 或 .h 扩展名。重命名后请同步修改引用。',
+    '保存到 ' + p.name + '。支持相对路径，如 src/led.c 或 include/led.h。重命名后请同步修改引用。',
     '确定',
     old || 'module.c',
   );
-  if (!name || name === old) return;
-  if (!old && Object.keys(project.files).length >= 48) return toast('已达到 48 个文件的上限。');
-  if (!validSource.test(name)) return toast('文件名支持中文、字母、数字、空格、点、横线与下划线。');
-  if (Object.keys(project.files).some((x) => x !== old && x.toLowerCase() === name.toLowerCase()))
-    return toast('已存在同名文件');
-  project.files[name] = old ? project.files[old] : '';
-  if (old) delete project.files[old];
+  if (!name || name === old || isp || p !== project) return;
+  if (!validPath(name)) return toast('请使用简短的相对路径和 .c 或 .h 扩展名。');
+  const files = { ...p.files };
+  if (old) delete files[old];
+  if (Object.hasOwn(files, name)) return toast('已存在同名文件');
+  files[name] = old ? p.files[old] : '';
+  try {
+    checkFolder(files);
+    checkSpace(folders.map((f) => (f === p ? { ...p, files } : f)));
+  } catch (e) {
+    return toastError(e);
+  }
+  p.files = files;
+  if (old) {
+    const from = keyOf(p, old),
+      to = keyOf(p, name);
+    tabs = tabs.map((k) => (k === from ? to : k));
+    editor.rename(from, to);
+  }
   changed();
-  selectFile(name, true);
+  selectFile(name);
 }
 async function deleteFile(name) {
-  if (isp) return;
-  if (Object.keys(project.files).length === 1) return toast('请至少保留一个文件。');
-  if (!(await ask('删除 ' + name + '？', '只从当前草稿移除，已导出的文件不受影响。', '删除'))) return;
-  delete project.files[name];
+  if (isp || buildTask) return;
+  const p = project;
+  if (Object.keys(p.files).length === 1) return toast('最后一个文件可随文件夹一起移出工作区。');
+  if (
+    !(await ask(
+      '删除 ' + name + '？',
+      '将删除工作区里的副本及编辑记录，原文件不受影响。仅关闭标签请点上方的 ×。',
+      '删除',
+    )) ||
+    isp ||
+    p !== project
+  )
+    return;
+  const key = keyOf(p, name);
+  delete p.files[name];
+  if (p.active === name) p.active = Object.keys(p.files)[0];
+  editor.forget(key);
   changed();
-  selectFile(name === project.active ? Object.keys(project.files)[0] : project.active, true);
+  if (tabs.includes(key)) closeTab(key);
+  else drawFiles();
+}
+async function removeFolder(p) {
+  if (isp || buildTask) return;
+  if (
+    !(await ask(
+      '移出 ' + p.name + '？',
+      '将移除工作区里的全部草稿和标签。未导出的改动会丢失，原目录不会被删除。',
+      '移出',
+    )) ||
+    isp
+  )
+    return;
+  const prefix = p.name + '/';
+  const wasCurrent = p === project;
+  folders = folders.filter((f) => f !== p);
+  tabs = tabs.filter((k) => !k.startsWith(prefix));
+  folded = new Set([...folded].filter((k) => !k.startsWith(prefix)));
+  for (const n of Object.keys(p.files)) editor.forget(keyOf(p, n));
+  if (!folders.length) folders.push(fresh());
+  if (wasCurrent) {
+    active = '';
+    const next = locate(folders, tabs.at(-1));
+    const folder = next?.folder || folders[0];
+    selectFile(next?.file || folder.active, folder);
+  } else drawFiles();
+  persist();
 }
 async function newProject() {
-  if (isp) return;
-  const name = await ask('新建 C51 工程', '当前草稿会被替换，请先导出工程 ZIP。', '新建', 'C51_Project');
-  if (!name) return;
-  if (!/^[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,50}$/.test(name)) return toast('请使用简短的项目名。');
+  if (isp || buildTask) return;
+  const name = await ask(
+    '新建文件夹',
+    '将在工作区中新增一个独立编译的目录。',
+    '新建',
+    uniqueName('C51_Project', folders),
+  );
+  if (!name || isp) return;
+  if (!validFolder.test(name) || safeTitle(name) !== name) return toast('请使用简短的文件夹名称。');
   const p = fresh(name, '#include <reg52.h>\n\nvoid main(void)\n{\n    while (1) {\n    }\n}\n');
-  p.chip = project.chip;
-  loadProject(p);
-  log('已新建  ' + name);
+  try {
+    folders = appendFolders(folders, [p], project.chip);
+    selectFile(p.active, p);
+    persist();
+  } catch (e) {
+    toastError(e);
+  }
 }
 function write(name, data) {
   try {
@@ -271,7 +385,10 @@ function write(name, data) {
 }
 function exportSource() {
   try {
-    write(project.active, encode(project.files[project.active].replace(/\n/g, '\r\n'), project.gbk));
+    write(
+      basename(project.active),
+      encode(project.files[project.active].replace(/\n/g, '\r\n'), project.gbk),
+    );
   } catch (e) {
     toastError(e);
   }
@@ -303,11 +420,26 @@ function openFiles(hexOnly = false) {
   $('picker').value = '';
   $('picker').click();
 }
-async function importFiles(items) {
+function openFolder() {
+  if (isp || reading || buildTask) return;
+  closeSides();
+  parts = '';
+  incoming = [];
+  if (native) {
+    reading = post('folder');
+    return;
+  }
+  if (!('webkitdirectory' in $('folderPicker')))
+    return toast('此浏览器不支持文件夹选择，请将目录压成 ZIP 后打开。');
+  $('folderPicker').value = '';
+  $('folderPicker').click();
+}
+async function importFiles(items, folder = false) {
   if (!items.length) return;
   if (isp || buildTask) return toast('请等待当前操作结束后重新打开。');
   try {
-    const r = readProject(items);
+    const records = readFolders(items, folder);
+    const r = records[0];
     if (r.hex !== undefined) {
       firmware = null;
       paintFirmware();
@@ -317,63 +449,98 @@ async function importFiles(items) {
       log('已校验外部文件  ' + r.name + '  ·  ' + firmware.image.used + ' B', 'ok');
       return;
     }
-    const p = r.project;
-    let replace = true;
+    const p = r.project,
+      batch = records.map((rec) => rec.project);
     const bare =
+      folders.length === 1 &&
       Object.keys(project.files).length === 1 &&
       project.files['main.c'] === starter &&
       project.name === 'C51_Project';
-    if (!bare || (!r.whole && !Object.keys(p.files).some((k) => /\.c$/i.test(k)))) {
+    if (!folder && (!bare || (!r.whole && !Object.keys(p.files).some((n) => /\.c$/i.test(n))))) {
       const choice = await ask(
-        '导入 ' + p.name,
-        '导入 ' + Object.keys(p.files).length + ' 个文件。替换会覆盖当前草稿，请先备份。',
-        '替换工程',
+        '导入 ' + p.name + (records.length > 1 ? ' 等 ' + records.length + ' 个目录' : ''),
+        '新目录将单独编译，已有草稿保持不变。' +
+          (!r.whole ? '也可把选中的文件合并到 ' + project.name + '。' : ''),
+        '添加到工作区',
         null,
-        r.whole ? null : '添加到当前工程',
+        r.whole ? null : '并入当前目录',
       );
-      if (!choice) return;
-      replace = choice !== 'alt';
+      if (!choice || isp || buildTask) return;
+      if (choice === 'alt') {
+        if (Object.keys(p.files).some((n) => Object.hasOwn(project.files, n)))
+          throw Error('同名文件冲突，请先重命名。');
+        const files = { ...project.files, ...p.files };
+        checkFolder(files);
+        checkSpace(folders.map((f) => (f === project ? { ...f, files } : f)));
+        project.files = files;
+        changed();
+        selectFile(p.active);
+        persist();
+        return;
+      }
     }
-    if (!replace) {
-      const existing = new Set(Object.keys(project.files).map((x) => x.toLowerCase()));
-      if (Object.keys(p.files).some((x) => existing.has(x.toLowerCase())))
-        throw Error('同名文件冲突，请先重命名。');
-      Object.assign(project.files, p.files);
-      changed();
-      selectFile(p.active, true);
-    } else {
-      p.chip = project.chip;
-      loadProject(p);
-    }
+    folders = appendFolders(folders, batch, project.chip);
+    selectFile(p.active, p);
+    persist();
     panel(false);
     log(
-      '已导入  ' +
-        p.name +
-        '  ·  ' +
-        Object.keys(p.files).length +
-        ' 个文件  ·  ' +
-        (p.gbk ? 'GBK' : 'UTF-8'),
+      '已添加 ' +
+        records.length +
+        ' 个文件夹  ·  ' +
+        batch.reduce((s, x) => s + Object.keys(x.files).length, 0) +
+        ' 个文件  ·  仅编译选中文件所在的根目录',
       'ok',
     );
-    if (r.device) log('工程目标 ' + r.device + '，按当前 C51 设置编译。烧录前请核对实物型号。', 'warn');
+    if (r.device) log('工程目标 ' + r.device + '，烧录前请核对实物型号。', 'warn');
+    if (batch.length > 1) toast('已分为 ' + batch.length + ' 个独立目录，点文件切换编译目标。');
   } catch (e) {
     toastError(e);
   }
 }
-$('picker').onchange = async () => {
-  const files = Array.from($('picker').files);
-  if (files.reduce((sum, f) => sum + f.size, 0) > 2097152) return toast('导入上限为 2 MiB。');
-  try {
-    await importFiles(
-      await Promise.all(
-        files.map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })),
-      ),
+for (const id of ['picker', 'folderPicker'])
+  $(id).onchange = async () => {
+    const folder = id === 'folderPicker';
+    let files = Array.from($(id).files);
+    if (folder)
+      files = files.filter(
+        (f) =>
+          /\.(c|h|uvproj)$/i.test(f.name) &&
+          !/(^|\/)(\.|node_modules\/|__MACOSX\/)/.test(f.webkitRelativePath),
+      );
+    if (!files.length) return toast('请选择包含 .c 或 .h 的目录。');
+    if (files.length > 224 || files.reduce((sum, f) => sum + f.size, 0) > 2097152)
+      return toast('一次最多导入 224 个文件、2 MiB。');
+    try {
+      await importFiles(
+        await Promise.all(
+          files.map(async (f) => ({
+            name: folder ? f.webkitRelativePath : f.name,
+            data: new Uint8Array(await f.arrayBuffer()),
+          })),
+        ),
+        folder,
+      );
+    } catch (e) {
+      toastError(e);
+    }
+  };
+function modeUI() {
+  const soft = project.soft || '';
+  $('entryMode').hidden = project.chip !== 0xf002;
+  $('soft').value = soft;
+  $('softHelp').hidden = !soft;
+  if (soft) {
+    $('boot').value = '2400';
+    text(
+      'softHelp',
+      firmware?.manual
+        ? '只向板上程序发复位指令，不改外部 HEX。换入普通固件后需手动上电。'
+        : '实验功能 · 首次按提示重上电，之后自动触发。占用串口和定时器 2。',
     );
-  } catch (e) {
-    toastError(e);
   }
-};
+}
 function paintFirmware() {
+  modeUI();
   const cap = chip().capacity,
     im = firmware?.image,
     bytes = im?.length || 0;
@@ -381,8 +548,11 @@ function paintFirmware() {
   text(
     'fwInfo',
     im
-      ? (firmware.manual ? '外部文件' : '当前工程') + ' · ' + im.used + ' B 有效数据'
-      : '编译当前工程或载入 HEX',
+      ? (firmware.manual ? '外部文件' : project.name + (project.soft ? ' · 含软复位' : '')) +
+          ' · ' +
+          im.used +
+          ' B 有效数据'
+      : '编译当前目录或载入 HEX',
   );
   $('used').style.width = (100 * bytes) / cap + '%';
   text('fwSize', bytes + ' B / ' + cap / 1024 + ' KiB   ·   ' + ((100 * bytes) / cap).toFixed(1) + '%');
@@ -406,28 +576,38 @@ function update() {
     'openSide',
     'newProject',
     'newTab',
+    'openFolder',
+    'soft',
     'add',
   ])
     $(id).disabled = isp || !!buildTask;
-  $('build').disabled = isp;
-  $('build').title = buildTask ? '停止编译' : '编译当前工程  F7';
+  $('boot').disabled = isp || !!buildTask || !!project.soft;
+  $('files').inert = isp;
+  $('build').classList.toggle('compiling', !!buildTask);
+  $('build').disabled = isp || (!active && !buildTask);
+  $('saveSource').disabled = !active;
+  $('find').disabled = $('search').disabled = !active || isp;
+  $('saveAll').hidden = folders.length < 2;
+  $('build').title = buildTask ? '停止编译' : '编译当前目录  F7';
   text('compileLabel', buildTask ? '停止' : '编译');
   $('source').inert = isp;
-  $('undo').disabled = $('redo').disabled = isp;
+  $('undo').disabled = $('redo').disabled = isp || !active;
   $('detect').disabled = isp || busy || !!buildTask;
   $('exportHex').disabled = !firmware;
   $('burn').disabled = isp || busy || !firmware || !!buildTask;
-  $('flash').disabled = !!buildTask || isp || (native && busy);
+  $('flash').disabled = !!buildTask || isp || (native && busy) || (!active && !firmware);
   text('flashLabel', native ? '烧录' : '导出 HEX');
   $('burn').hidden = !native;
   $('detect').hidden = !native;
   uart?.update();
 }
 function diag(s) {
-  const m = s.match(/(?:^|\/)([^\/:\r\n]+\.[ch]):(\d+)[: ,]/i);
+  const m = s.match(/^(?:\/src\/)?([^:\r\n]+\.[ch]):(\d+)[: ,]/i);
+  const owner = project;
   const jump =
     m && Object.prototype.hasOwnProperty.call(project.files, m[1])
       ? () => {
+          if (isp || project !== owner || !Object.hasOwn(owner.files, m[1])) return;
           selectFile(m[1]);
           editor.jump(+m[2]);
         }
@@ -442,6 +622,7 @@ function compile(thenFlash = false) {
     log('已停止编译', 'warn');
     return;
   }
+  if (!active) return toast('请打开一个源文件选择编译目录。');
   closeSides();
   panel(false);
   article.classList.remove('big');
@@ -512,7 +693,13 @@ function compile(thenFlash = false) {
       log('编译线程错误  ' + (e.message || '当前环境不支持本地 WebAssembly Worker。'), 'err');
       text('state', '构建失败');
     };
-    worker.postMessage({ files: project.files, compat: project.compat, capacity: chip().capacity });
+    worker.postMessage({
+      files: project.files,
+      chip: project.chip,
+      soft: project.soft || '',
+      compat: project.compat,
+      capacity: chip().capacity,
+    });
   } catch (e) {
     stopCompile();
     toastError(e);
@@ -526,6 +713,7 @@ function stage(label, detail, n = 0, error = false) {
   $('progress').style.width = n + '%';
   $('ispStatus').classList.toggle('error', error);
   $('cancel').hidden = !isp || n < 1 || n >= 12;
+  if (isp || error) $('ispStatus').scrollIntoView({ block: 'nearest' });
 }
 function program(write) {
   if (!native) return exportHex();
@@ -535,10 +723,11 @@ function program(write) {
     return;
   }
   right();
-  const data = { chip: project.chip, boot: +$('boot').value, rate: +$('rate').value };
+  const data = { chip: project.chip, soft: !!project.soft, boot: +$('boot').value, rate: +$('rate').value };
   if (write) {
+    data.profile = firmware.manual ? '' : project.soft || '';
     data.body = firmware.hex;
-    data.name = firmware.name;
+    data.name = firmware.manual ? firmware.name : project.name + ' / ' + firmware.name;
   }
   isp = post(write ? 'flash' : 'detect', data);
   if (isp) {
@@ -598,7 +787,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     case 'opened':
       reading = false;
-      importFiles(incoming);
+      importFiles(incoming, a === 'folder');
       incoming = [];
       break;
     case 'export':
@@ -610,7 +799,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
         stage('操作中止', a, 0, true);
         update();
       }
-      if (b === 'open') {
+      if (b === 'open' || b === 'folder') {
         reading = false;
         incoming = [];
         parts = '';
@@ -635,6 +824,7 @@ options('rate', ISP_RATES, 2400);
 uart = initSerial(post, () => isp, update);
 $('chip').onchange = () => {
   project.chip = +$('chip').value;
+  project.soft = '';
   text('footChip', chip().name);
   changed();
   paintFirmware();
@@ -649,6 +839,53 @@ $('language').onchange = () => {
   project.compat = !!+$('language').value;
   changed();
 };
+$('soft').onchange = async () => {
+  const choice = $('soft').value;
+  const external = !!firmware?.manual;
+  if (
+    choice &&
+    !project.soft &&
+    !(await ask(
+      '启用软复位烧录？',
+      external
+        ? '将保留当前外部 HEX。若板上程序已有监听，IDE 可通过串口触发复位。烧入普通 HEX 后，下次需要手动上电。\n\n此设置也适用于该目录后续编译，会占用串口和定时器 2 并开启总中断。'
+        : '仅适用于 STC89C52RC。可先在手动模式点「只检测芯片」，按检测结果中的时钟参考选择。\n\n编译会为固件加入串口监听，不改源码。监听占用 UART、P3.0/P3.1、定时器 2 和串口中断，会开启总中断。普通串口实验请选手动。\n\n首次需按提示重新上电。以后通过串口指令自动复位。外部 HEX 不会添加监听。',
+      external ? '保留 HEX 并启用' : active ? '启用并重新编译' : '启用',
+    ))
+  ) {
+    modeUI();
+    return;
+  }
+  project.soft = choice;
+  if (external) {
+    schedule();
+    paintFirmware();
+    update();
+    return;
+  }
+  changed();
+  paintFirmware();
+  if (choice && active) compile();
+};
+on('openFolder', openFolder);
+on('showFiles', () => {
+  document.body.classList.remove('treeOff', 'rightOpen');
+  if (innerWidth <= 990) document.body.classList.add('treeOpen');
+  folded.clear();
+  drawFiles();
+  $('files').querySelector('.fileName')?.focus();
+});
+on('reopen', () => selectFile(project.active));
+on('saveAll', () => {
+  try {
+    write(
+      'C51_Workspace.zip',
+      workspaceArchive(folders, (id) => getChip(id).capacity),
+    );
+  } catch (e) {
+    toastError(e);
+  }
+});
 on('build', () => compile());
 on('flash', () =>
   native ? program(true) : firmware ? exportHex() : toast('先点「编译」，成功后再导出 HEX。'),
@@ -690,10 +927,10 @@ on('bigger', () => {
   schedule();
 });
 on('about', async () => {
-  const label = '豆浆IDE 2.0.0 · C51';
+  const label = '豆浆IDE 2.0.1 · C51';
   const a = await ask(
     label,
-    'SDCC 4.2.0 · MCS-51 / small\n编译和草稿均在本机完成。F7 编译，Ctrl+S 保存草稿，Ctrl+F 查找。打开 ZIP 可读取首个 Keil 4 目标的 C 文件与头文件。仅支持部分 C51 扩展，延时须实测。\n\nUSB 串口仅限鸿蒙应用和单个 CH340（1A86:7523）。下载会覆盖原程序，请提前备份。\n\n原创部分按 GPL-3.0-or-later 授权。',
+    'SDCC 4.2.0 · MCS-51 / small\n编译和草稿均在本机完成。F7 编译，Ctrl+S 保存草稿，Ctrl+F 查找。关闭标签不删除文件。点击左侧文件切换编译目录。打开 ZIP 可读取首个 Keil 4 目标的 C 文件与头文件。仅支持部分 C51 扩展，延时须实测。\n\nUSB 串口仅限鸿蒙应用和单个 CH340（1A86:7523）。下载会覆盖原程序，请提前备份。\n\n原创部分按 GPL-3.0-or-later 授权。',
     '开源许可',
   );
   if (a) ask(label, unpack('notices'), '关闭');
@@ -711,13 +948,16 @@ document.addEventListener(
     if (k === 'f7') {
       e.preventDefault();
       compile();
+    } else if (ctrl && k === 'w' && active && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      closeTab(active);
     } else if (ctrl && k === 's') {
       e.preventDefault();
       e.shiftKey ? exportArchive() : persist(true);
     } else if (ctrl && k === 'o') {
       e.preventDefault();
       openFiles();
-    } else if (ctrl && k === 'f') {
+    } else if (ctrl && k === 'f' && active && !isp) {
       e.preventDefault();
       editor.search();
     } else if (k === 'escape') closeSides();

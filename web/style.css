@@ -19,7 +19,7 @@
   --string: #966025;
   --cmActive: #f3f9f8;
   --mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'HarmonyOS Sans SC', monospace;
-  --left: 198px;
+  --left: 218px;
   --right: 276px;
   --code: 16px;
   --height: clamp(155px, 25vh, 285px);
@@ -256,6 +256,7 @@ kbd {
   padding: 1px 4px;
 }
 main {
+  overflow: clip;
   flex: 1;
   min-height: 0;
   align-items: stretch;
@@ -293,11 +294,12 @@ aside {
   width: 16px;
 }
 .rootTitle {
-  height: 33px;
-  gap: 7px;
-  flex-shrink: 0;
+  min-width: 0;
+  height: 35px;
+  gap: 2px;
   font-weight: 600;
-  padding: 0 10px;
+  padding-left: calc(3px + var(--depth) * 10px);
+  border-radius: 6px;
 }
 .rootTitle svg {
   width: 15px;
@@ -316,9 +318,12 @@ aside {
 }
 #files {
   padding: 1px 7px 10px;
+  min-height: 94px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .file {
-  padding: 0 4px 0 24px;
+  padding: 0 1px 0 calc(18px + var(--depth) * 10px);
   border-radius: 6px;
   gap: 1px;
 }
@@ -348,11 +353,12 @@ aside {
   text-overflow: ellipsis;
 }
 .file button.icon {
-  height: 24px;
-  width: 23px;
+  height: 29px;
+  width: 25px;
   opacity: 0;
 }
 .file.active button.icon,
+.file:focus-within button.icon,
 .file:hover button.icon {
   opacity: 1;
 }
@@ -449,20 +455,146 @@ article,
   overflow: auto;
   scrollbar-width: none;
 }
-#tabs button {
+#tabs .tab {
+  display: flex;
+  flex: 0 0 auto;
   height: 100%;
-  border-radius: 0;
-  gap: 8px;
+  align-items: center;
   border-right: 1px solid var(--border);
-  font-size: 13px;
-  padding: 0 20px;
-  font-family: var(--mono);
+  padding: 0 4px 0 0;
+  color: var(--muted);
 }
-#tabs button.current {
+#tabs .tabName {
+  font: 500 13px/1 var(--mono);
+  height: 100%;
+  padding: 0 4px 0 12px;
+  border-radius: 0;
+}
+#tabs .tabName span:not(.ext),
+#tabs small {
+  max-width: min(135px, 28vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tabs small {
+  color: var(--muted);
+  font:
+    11px/1.35 system-ui,
+    sans-serif;
+  max-width: min(96px, 21vw);
+  direction: ltr;
+}
+#tabs .closeTab {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+}
+#tabs .closeTab svg {
+  width: 15px;
+  height: 15px;
+}
+#tabs .current {
   background: var(--base);
   box-shadow: inset 0 2px var(--fill);
-  font-weight: 600;
   color: var(--teal);
+}
+#tabs .current .tabName {
+  font-weight: 650;
+}
+#tabs .tabName:hover {
+  background: transparent;
+}
+#tabs .tab:not(.current):hover {
+  background: var(--hover);
+}
+#tabs .closeTab:hover,
+.rootTitle .removeFolder:hover {
+  color: var(--red);
+  background: var(--hover);
+}
+#empty {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#empty b {
+  font-size: 16px;
+  color: var(--fg);
+}
+#empty > svg {
+  color: var(--teal);
+  width: 30px;
+  height: 30px;
+}
+#empty div {
+  display: flex;
+  gap: 10px;
+  margin-top: 7px;
+}
+#openFolder {
+  color: var(--teal);
+  margin: 0 12px 10px;
+  height: 34px;
+}
+#tree > .config,
+#fileActions {
+  flex-shrink: 0;
+}
+#tree .folderRoot {
+  margin-top: 2px;
+}
+#tree .folderRoot.selected {
+  color: var(--teal);
+  font-weight: 650;
+}
+.branch {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: left;
+  height: 100%;
+  padding: 0 2px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: inherit;
+}
+.branch[aria-expanded='false'] svg:first-child {
+  transform: rotate(-90deg);
+}
+.rootTitle .removeFolder {
+  width: 29px;
+  height: 29px;
+}
+.rootTitle .removeFolder svg {
+  width: 14px;
+  height: 14px;
+}
+#softHelp {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+#soft {
+  font-size: 12px;
+}
+.hardware,
+.hardware > *,
+.rates > *,
+.firmware,
+#ispStatus {
+  min-width: 0;
+}
+#fwInfo {
+  overflow-wrap: anywhere;
 }
 #newTab {
   margin-left: 4px;
@@ -975,7 +1107,7 @@ body.rightOff #rightBtn {
 }
 @media (max-width: 1150px) {
   :root {
-    --left: 177px;
+    --left: 192px;
     --right: 247px;
   }
   .hardware,
@@ -983,9 +1115,7 @@ body.rightOff #rightBtn {
   #ispStatus {
     padding-inline: 13px;
   }
-  .file {
-    padding-left: 13px;
-  }
+
   .bar {
     gap: 1px;
   }
@@ -1102,8 +1232,8 @@ body.rightOff #rightBtn {
   #tabBar {
     height: 38px;
   }
-  #tabs button {
-    padding: 0 12px;
+  #tabs .tabName {
+    padding-left: 8px;
   }
   .cm-editor .cm-lineNumbers .cm-gutterElement {
     min-width: 32px;
@@ -1235,7 +1365,7 @@ select {
   font-family: 'HarmonyOS Sans SC', 'Microsoft YaHei', Arial, 'Noto Sans CJK SC', sans-serif;
   line-height: normal;
 }
-@media (max-height: 780px) {
+@media (max-height: 860px) {
   #inspector .sectionHead {
     height: 41px;
   }
@@ -1265,7 +1395,7 @@ select {
     height: 36px;
   }
 }
-@media (max-height: 690px) {
+@media (max-height: 775px) {
   #inspector {
     padding-bottom: 8px;
   }
@@ -1335,4 +1465,130 @@ select {
   #flash svg {
     display: none;
   }
+}
+
+@media (pointer: coarse) {
+  #tabs .closeTab {
+    width: 34px;
+    height: 34px;
+  }
+  .file.active .icon,
+  .rootTitle .removeFolder {
+    width: 30px;
+    height: 32px;
+  }
+  .file:not(.active) .icon {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .tab,
+  .file,
+  .rootTitle {
+    transition:
+      background-color 0.13s ease,
+      color 0.13s ease,
+      transform 0.12s ease;
+  }
+  .branch svg:first-child {
+    transition: transform 0.15s ease;
+  }
+  .children.opened:not([hidden]),
+  #empty,
+  #dialog,
+  #toast,
+  #serial,
+  #output {
+    animation: arrive 0.15s ease-out;
+  }
+  .tab.current {
+    animation: activeTab 0.17s ease-out;
+  }
+  #build.compiling svg {
+    animation: buildPulse 0.8s ease-in-out infinite alternate;
+  }
+  @media (max-width: 990px) {
+    body.treeOpen #tree {
+      animation: openLeft 0.17s ease-out;
+    }
+  }
+  @media (max-width: 810px) {
+    body.rightOpen #inspector {
+      animation: openRight 0.17s ease-out;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@keyframes openLeft {
+  from {
+    transform: translateX(-14px);
+    opacity: 0.45;
+  }
+}
+@keyframes openRight {
+  from {
+    transform: translateX(14px);
+    opacity: 0.45;
+  }
+}
+@keyframes activeTab {
+  from {
+    box-shadow: inset 0 0 transparent;
+    color: var(--muted);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0.5;
+    transform: translateY(-3px);
+  }
+}
+@keyframes buildPulse {
+  to {
+    transform: rotate(-18deg);
+    opacity: 0.6;
+  }
+}
+
+#inspector:has(#softHelp:not([hidden])) .hardware {
+  gap: 7px;
+}
+#inspector:has(#softHelp:not([hidden])) .firmware,
+#inspector:has(#softHelp:not([hidden])) #ispStatus {
+  padding-block: 10px;
+}
+@media (max-height: 760px) {
+  #inspector .sectionHead {
+    height: 35px;
+  }
+  #inspector .device,
+  #inspector .fwCard {
+    padding: 6px 8px;
+  }
+  #inspector .device #usbNote {
+    display: none;
+  }
+  #inspector .firmware h3 {
+    display: none;
+  }
+  #inspector .meter {
+    margin-block: 6px;
+  }
+  #inspector #detail {
+    margin-top: 5px;
+  }
+}
+#inspector > * {
+  flex-shrink: 0;
+}
+#inspector #burn {
+  min-height: 34px;
 }

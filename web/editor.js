@@ -158,8 +158,7 @@ export function startEditor(parent, changed, position) {
       states.clear();
       current = '';
     }
-    if (current)
-      states.set(current, { state: v.state, y: v.scrollDOM.scrollTop, x: v.scrollDOM.scrollLeft });
+    if (current) states.set(current, { state: v.state, y: v.scrollDOM.scrollTop, x: v.scrollDOM.scrollLeft });
     current = name;
     const prev = states.get(name);
     v.setState(prev?.state || stateFor(src));
@@ -169,6 +168,15 @@ export function startEditor(parent, changed, position) {
   }
   return {
     show,
+    forget(key) {
+      states.delete(key);
+      if (current === key) current = '';
+    },
+    rename(from, to) {
+      if (current === from) current = to;
+      if (states.has(from)) states.set(to, states.get(from));
+      states.delete(from);
+    },
     resize: () => v.requestMeasure(),
     undo: () => {
       undo(v);

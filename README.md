@@ -1,4 +1,4 @@
-# 豆浆烧录 1.0.1
+# 豆浆ISP 1.0.1
 
 鸿蒙 Stage 工程，包名 com.doujiang.stcisp，版本号 10001。应用入口位于 entry/src/main/ets/pages/Index.ets。
 

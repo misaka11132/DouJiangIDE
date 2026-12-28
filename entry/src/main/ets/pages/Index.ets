@@ -159,7 +159,7 @@ struct Index {
     Row({ space: 12 }) {
       Image($r('app.media.chip')).width(50).height(50)
       Column({ space: 3 }) {
-        Text('豆浆烧录').fontSize(25).fontColor(INK).fontWeight(FontWeight.Bold)
+        Text($r('app.string.app_name')).fontSize(25).fontColor(INK).fontWeight(FontWeight.Bold)
         Text('普中 A2   ·   STC89C52RC').fontColor(MUTED).fontSize(13)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Text(this.bridge)

@@ -1,1 +1,1 @@
-{"string":[{"name":"description","value":"通过 CH340 为 STC89C52RC 写入本地 HEX 固件"}]}
+{"string":[{"name":"description","value":"C51 离线代码编辑、编译、ISP 烧录与串口收发"}]}

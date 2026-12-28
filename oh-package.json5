@@ -1,7 +1,7 @@
 {
   "modelVersion": "5.0.0",
-  "name": "douisp",
-  "version": "1.0.0",
-  "description": "STC89C52RC 原生串口烧录工具",
+  "name": "doujiangide",
+  "version": "2.0.0",
+  "description": "C51 IDE for HarmonyOS",
   "dependencies": {}
 }

@@ -1,4 +1,4 @@
-DouISP  ·  Third-party notices
+DouJiang IDE  ·  Third-party notices
 
 STC89 and STC89A protocol adaptation, chip database entries and test vectors
 https://github.com/grigorig/stcgal
@@ -53,3 +53,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+DouJiang IDE 2.0.0
+Original application source is distributed as GPL-3.0-or-later (see LICENSE).
+Third-party material retains the copyright and terms of its respective owners.
+This is an independent C51 tool. No Keil compiler, headers or device packs are bundled.
+
+SDCC 4.2.0, sdcpp, sdas8051 and sdld, MCS-51 only, built for WebAssembly.
+Source distribution in toolchain/source/ plus toolchain/build.sh.
+https://sdcc.sourceforge.net/
+https://deb.debian.org/debian/pool/main/s/sdcc/
+Precompiled small-model runtime and system headers from sdcc-libraries 4.2.0+dfsg-1.
+See the upstream files for the individual runtime linking exceptions.
+Local compatibility headers reg51.h, reg52.h, absacc.h and intrins.h were written for this project.
+Emscripten 3.1.69 / LLVM 19 / Boost 1.83. See licenses/.
+The generated notice also includes package-specific licenses for the web editor dependencies.

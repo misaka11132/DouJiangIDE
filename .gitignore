@@ -7,3 +7,17 @@ local.properties
 oh_modules/
 node_modules/
 build/
+*.pfx
+*.pem
+*.key
+*.csr
+*.keystore
+*.app
+*.hap
+*.log
+*.jks
+.env
+.env.*
+.vscode/
+.DS_Store
+__pycache__/

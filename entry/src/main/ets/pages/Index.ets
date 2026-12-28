@@ -49,6 +49,60 @@ struct Index {
   private sending: boolean = false;
   private b64: util.Base64Helper = new util.Base64Helper();
 
+  private host: window.Window | undefined = undefined;
+  private watching: boolean = false;
+  private lastInsets: string = '';
+  private darkUI: boolean = false;
+
+  private onInsets = (): void => {
+    const win = this.host;
+    if (!win || !this.live) return;
+    const edges: number[] = [0, 0, 0, 0];
+    const types: window.AvoidAreaType[] = [window.AvoidAreaType.TYPE_SYSTEM,
+      window.AvoidAreaType.TYPE_CUTOUT, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR];
+    for (let t of types) {
+      try {
+        const area = win.getWindowAvoidArea(t);
+        edges[0] = Math.max(edges[0], area.topRect.height);
+        edges[1] = Math.max(edges[1], area.rightRect.width);
+        edges[2] = Math.max(edges[2], area.bottomRect.height);
+        edges[3] = Math.max(edges[3], area.leftRect.width);
+      } catch (_) {}
+    }
+    const raw = JSON.stringify(edges);
+    if (raw !== this.lastInsets) {
+      this.lastInsets = raw;
+      this.emit('safeArea', raw);
+    }
+  };
+
+  private bars(): void {
+    if (!this.host) return;
+    const ink = this.darkUI ? '#FFFFFF' : '#162432';
+    this.host.setWindowSystemBarProperties({
+      statusBarColor: '#00000000', statusBarContentColor: ink,
+      navigationBarColor: '#00000000', navigationBarContentColor: ink
+    }).catch(() => {});
+  }
+
+  private async watchWindow(): Promise<void> {
+    if (this.watching) return;
+    this.watching = true;
+    try {
+      const win = await window.getLastWindow(this.contextOfPage());
+      if (!this.live) return;
+      await win.setWindowLayoutFullScreen(true);
+      if (!this.live) return;
+      this.host = win;
+      this.onInsets();
+      this.bars();
+      win.on('avoidAreaChange', this.onInsets);
+      win.on('windowSizeChange', this.onInsets);
+    } catch (_) {
+      // A non-fullscreen window can rely on the platform-provided client area.
+    }
+  }
+
   private contextOfPage(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
   }
@@ -84,6 +138,10 @@ struct Index {
 
   aboutToDisappear(): void {
     this.live = false;
+    try { this.host?.off('avoidAreaChange', this.onInsets); } catch (_) {}
+    try { this.host?.off('windowSizeChange', this.onInsets); } catch (_) {}
+    this.host = undefined;
+    this.watching = false;
     this.stopSession();
     clearInterval(this.timer);
   }
@@ -104,6 +162,9 @@ struct Index {
       op = req.op;
       if (op === 'ready') {
         this.live = true;
+        this.lastInsets = '';
+        this.watchWindow();
+        this.onInsets();
         this.refresh();
         const draft = loadDraft(this.contextOfPage());
         for (let i = 0; i < draft.length; i += 32000) {
@@ -113,6 +174,7 @@ struct Index {
         return;
       }
       if (!this.live) return;
+      if (op === 'palette') { this.darkUI = req.name === 'dark'; this.bars(); return; }
       if (op === 'draft') { saveDraft(this.contextOfPage(), req.body); this.emit('saved'); return; }
       if (op === 'close' && this.occupied === 'uart') { this.stopSession(); return; }
       if (op === 'cancel' && this.occupied === 'isp') { this.stopSession(); return; }

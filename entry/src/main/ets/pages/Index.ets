@@ -1,239 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
+import { util } from '@kit.ArkTS';
 import { CH340, usbLabel } from '../isp/CH340';
-import { pickHex, Firmware } from '../isp/Firmware';
-import { Programmer } from '../isp/Stc';
+import { selectDocuments, saveDocument, loadDraft, saveDraft } from '../isp/Documents';
+import { Programmer, getChip, waitMs } from '../isp/Stc';
+import { parseHex, HexImage } from '../isp/Hex';
 
-const INK = '#102E31';
-const MUTED = '#486364';
-const TEAL = '#006955';
-const BG = '#F1F5F4';
-const ALERT = '#AC391F';
+class Request {
+  op: string = '';
+  name: string = '';
+  body: string = '';
+  chip: number = 0;
+  boot: number = 0;
+  rate: number = 0;
+  bits: number = 8;
+  parity: string = 'N';
+  stop: number = 1;
+}
+
+class IDEBridge {
+  listener: (msg: string) => void = (msg: string): void => {};
+  post(msg: string): void {
+    if (typeof msg === 'string' && msg.length <= 3000000) {
+      this.listener(msg);
+    }
+  }
+}
 
 @Entry
 @Component
 struct Index {
-  @State private bridge: string = '等待 CH340';
-  @State private title: string = '准备连接';
-  @State private hint: string = '用 USB 数据线接入普中 A2，退出其他串口应用。可直接选择文件，也可先点「只检测芯片」。';
-  @State private percent: number = 0;
-  @State private fileName: string = '';
-  @State private summary: string = '';
-  @State private busy: boolean = false;
-  @State private picking: boolean = false;
-  @State private canCancel: boolean = false;
-  @State private failed: boolean = false;
-  @State private detected: string = '';
-  @State private confirming: boolean = false;
-  private firmware: Firmware | undefined = undefined;
-  private device: Programmer | undefined = undefined;
-  private pollTimer: number = -1;
+  private controller: webview.WebviewController = new webview.WebviewController();
+  private api: IDEBridge = new IDEBridge();
+  private timer: number = -1;
+  private foreground: boolean = true;
+  private live: boolean = false;
+  private occupied: string = '';
+  private documents: boolean = false;
+  private pending: boolean = false;
+  private task: Programmer | undefined = undefined;
+  private uart: CH340 | undefined = undefined;
+  private session: number = 0;
+  private sending: boolean = false;
+  private b64: util.Base64Helper = new util.Base64Helper();
 
-  private refresh(): void {
-    if (this.busy) return;
-    try {
-      this.bridge = usbLabel();
-    } catch (_) {
-      this.bridge = 'USB 不可用';
-    }
-  }
-
-  aboutToAppear(): void {
-    this.refresh();
-    this.pollTimer = setInterval(() => { this.refresh(); }, 1800);
-  }
-
-  aboutToDisappear(): void {
-    clearInterval(this.pollTimer);
-    this.device?.cancel();
-  }
-
-  onBackPress(): boolean {
-    return this.busy;
-  }
-
-  private uiContext(): common.UIAbilityContext {
+  private contextOfPage(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext;
   }
 
-  private async selectFile(): Promise<void> {
-    if (this.picking || this.busy || this.confirming) return;
-    this.picking = true;
+  private emit(kind: string, first: string = '', second: string = '', number: number = 0): void {
+    if (!this.live) return;
+    const parts: string[] = [kind, first, second, number.toString()];
+    this.controller.runJavaScript('window.djReceive && window.djReceive(...' + JSON.stringify(parts) + ')')
+      .catch(() => {});
+  }
+
+  private refresh(): void {
+    if (!this.live || !this.foreground) return;
+    try { this.emit('usb', usbLabel()); } catch (_) { this.emit('usb', 'USB 不可用'); }
+  }
+
+  aboutToAppear(): void {
+    this.api.listener = (msg: string): void => {
+      setTimeout(() => { this.handle(msg); }, 0);
+    };
+    this.timer = setInterval(() => { this.refresh(); }, 1800);
+  }
+
+  onPageHide(): void {
+    this.foreground = false;
+    this.stopSession();
+  }
+
+  onPageShow(): void {
+    this.foreground = true;
+    this.refresh();
+  }
+
+  aboutToDisappear(): void {
+    this.live = false;
+    this.stopSession();
+    clearInterval(this.timer);
+  }
+
+  onBackPress(): boolean {
+    return this.occupied === 'isp' || this.pending;
+  }
+
+  private stopSession(): void {
+    this.session++;
+    this.task?.cancel(); // Ignored after erase has begun.
+  }
+
+  private async handle(raw: string): Promise<void> {
+    let op = '';
     try {
-      const item = await pickHex(this.uiContext());
-      if (!item) return;
-      this.firmware = item;
-      this.fileName = item.name;
-      this.summary = item.image.used + ' B 有效数据   ·   0000–' +
-        (item.image.length - 1).toString(16).toUpperCase().padStart(4, '0') +
-        'H   ·   已校验';
-      this.percent = 0;
-      this.failed = false;
-      this.detected = '';
-      this.title = '文件已就绪';
-      this.hint = '点击「开始烧录」并确认，看到上电提示后再拨动开发板电源。';
+      const req = JSON.parse(raw) as Request;
+      op = req.op;
+      if (op === 'ready') {
+        this.live = true;
+        this.refresh();
+        const draft = loadDraft(this.contextOfPage());
+        for (let i = 0; i < draft.length; i += 32000) {
+          this.emit('draftPart', draft.slice(i, i + 32000));
+        }
+        this.emit('draft');
+        return;
+      }
+      if (!this.live) return;
+      if (op === 'draft') { saveDraft(this.contextOfPage(), req.body); this.emit('saved'); return; }
+      if (op === 'close' && this.occupied === 'uart') { this.stopSession(); return; }
+      if (op === 'cancel' && this.occupied === 'isp') { this.stopSession(); return; }
+      if (!this.foreground) throw new Error('请返回应用前台操作。');
+      if (op === 'send') {
+        const port = this.uart;
+        if (!port || this.sending) throw new Error('串口未就绪。');
+        const data = this.b64.decodeSync(req.body);
+        if (data.length < 1 || data.length > 512) throw new Error('每次可发送 1 至 512 字节。');
+        this.sending = true;
+        try {
+          await port.send(data);
+          this.emit('tx', req.body);
+        } catch (err) {
+          this.stopSession();
+          throw new Error((err as Error).message);
+        } finally {
+          this.sending = false;
+        }
+        return;
+      }
+      if (this.documents || this.pending || this.occupied === 'isp') throw new Error('请等待当前操作完成。');
+      if (op === 'open' || op === 'save') {
+        this.documents = true;
+        try {
+          if (op === 'open') {
+            const files = await selectDocuments(this.contextOfPage());
+            for (const doc of files) {
+              for (let i = 0; i < doc.body.length; i += 48000) {
+                this.emit('part', doc.body.slice(i, i + 48000));
+              }
+              this.emit('file', doc.name);
+            }
+            this.emit('opened');
+          } else {
+            const saved = await saveDocument(this.contextOfPage(), req.name, req.body);
+            this.emit('export', saved ? req.name : '');
+          }
+        } finally { this.documents = false; }
+        return;
+      }
+      if (this.occupied !== '') throw new Error('串口正在使用，请先关闭串口。');
+      if (op === 'connect') { await this.serial(req); return; }
+      if (op === 'detect') { await this.program(req); return; }
+      if (op === 'flash') {
+        const chip = getChip(req.chip);
+        const image = parseHex(req.body, chip.capacity);
+        this.pending = true;
+        this.getUIContext().showAlertDialog({
+          title: '确认覆盖原程序？',
+          message: chip.name + '  ·  ' + req.name.slice(0, 80) + '  ·  ' + image.used +
+            ' 字节\n请确认程序适用并已备份。芯片设置可能导致 EEPROM 随擦除丢失。开始后请保持前台和供电。',
+          primaryButton: { value: '取消', action: () => { this.dismiss(); } },
+          secondaryButton: { value: '确认烧录', fontColor: '#B23E2B', action: () => {
+            this.pending = false;
+            if (this.foreground && this.occupied === '') this.program(req, image);
+            else this.dismiss();
+          } },
+          cancel: () => { this.dismiss(); }
+        });
+      }
     } catch (err) {
-      this.firmware = undefined;
-      this.fileName = '';
-      this.summary = '';
-      this.percent = 0;
-      this.detected = '';
-      this.title = '没有载入固件';
-      this.failed = true;
-      this.hint = (err as Error).message || '请从本地文件中选择 HEX 程序。';
-    } finally {
-      this.picking = false;
+      if (op === 'flash') this.pending = false;
+      this.emit('error', (err as Error).message || '操作失败，请重试。', op);
     }
   }
 
-  private confirm(): void {
-    if (!this.firmware || this.busy || this.picking || this.confirming) return;
-    this.confirming = true;
-    this.getUIContext().showAlertDialog({
-      title: '确认覆盖原程序？',
-      message: '将写入「' + this.firmware.name +
-        '」。原程序会被覆盖，EEPROM 也可能随芯片配置被清除。确认固件适用于这块板，并确保已有备份。',
-      primaryButton: { value: '取消', action: () => { this.confirming = false; } },
-      secondaryButton: { value: '确认烧录', fontColor: ALERT, action: () => {
-        this.confirming = false;
-        this.start(true);
-      } },
-      cancel: () => { this.confirming = false; }
-    });
+  private dismiss(): void {
+    this.pending = false;
+    this.emit('idle');
   }
 
-  private async start(write: boolean): Promise<void> {
-    if (this.busy || this.picking || this.confirming || (write && !this.firmware)) return;
-    this.busy = true;
-    this.failed = false;
-    this.percent = 0;
-    this.canCancel = false;
-    this.detected = '';
-    this.title = '正在打开 CH340';
-    this.hint = '请允许 USB 访问，暂时保持开发板通电。';
+  private async program(req: Request, image?: HexImage): Promise<void> {
+    this.occupied = 'isp';
+    const token = ++this.session;
     let port: CH340 | undefined = undefined;
     let win: window.Window | undefined = undefined;
+    this.emit('progress', '连接 CH340', '请允许 USB 访问，保持开发板通电。', 1);
     try {
-      port = await CH340.open();
-      this.bridge = 'CH340 已连接';
+      port = await CH340.open(req.boot);
       try {
-        win = await window.getLastWindow(this.uiContext());
+        win = await window.getLastWindow(this.contextOfPage());
         await win.setWindowKeepScreenOn(true);
-      } catch (_) {
-        // Some form factors do not implement this window flag.
-      }
+      } catch (_) {}
+      if (token !== this.session || !this.foreground) throw new Error('已取消，未擦写。');
       const task = new Programmer(port, (label: string, detail: string, value: number) => {
-        this.title = label;
-        this.hint = detail;
-        this.percent = value;
-        this.canCancel = value < 12;
-        if (this.device) this.detected = this.device.detail;
-      });
-      this.device = task;
-      if (write && this.firmware) await task.run(this.firmware.image);
-      else await task.run();
+        this.emit('progress', label, detail, value);
+      }, req.chip, req.boot, req.rate);
+      this.task = task;
+      await task.run(image);
     } catch (err) {
-      const message = (err as Error).message || '请检查 USB 授权、连接和供电。';
-      const changed = this.device?.writing === true;
-      const canceled = message.startsWith('已取消');
-      this.failed = !canceled;
-      this.title = changed ? '未能确认烧录完成' : (canceled ? '已取消' : '未擦写芯片');
-      this.hint = message + (changed ? ' 原程序可能不完整，请检查连接并重新烧录。' : '');
-      if (!changed) this.percent = 0;
+      const detail = (err as Error).message || '检查 USB 连接及供电。';
+      this.emit('error', detail + (this.task?.writing ?
+        ' 原程序可能不完整，请检查连接后重新烧录。' : ''), 'isp');
     } finally {
       port?.close();
-      this.device = undefined;
-      this.canCancel = false;
-      try {
-        if (win) await win.setWindowKeepScreenOn(false);
-      } catch (_) {
-        // Window might have been closed already.
-      }
-      this.busy = false;
+      this.task = undefined;
+      try { if (win) await win.setWindowKeepScreenOn(false); } catch (_) {}
+      this.occupied = '';
+      this.emit('idle');
       this.refresh();
     }
   }
 
-  @Builder
-  heading() {
-    Row({ space: 12 }) {
-      Image($r('app.media.chip')).width(50).height(50)
-      Column({ space: 3 }) {
-        Text($r('app.string.app_name')).fontSize(25).fontColor(INK).fontWeight(FontWeight.Bold)
-        Text('普中 A2   ·   STC89C52RC').fontColor(MUTED).fontSize(13)
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Text(this.bridge)
-        .fontSize(13).fontWeight(FontWeight.Medium)
-        .fontColor(this.bridge.startsWith('CH340') ? TEAL : '#805312')
-        .backgroundColor(this.bridge.startsWith('CH340') ? '#D5F0E6' : '#FBEAC9')
-        .borderRadius(18).padding({ left: 12, right: 12, top: 8, bottom: 8 })
-    }.width('100%').margin({ bottom: 6 })
-  }
-
-  @Builder
-  fileBox() {
-    Column({ space: 12 }) {
-      Row() {
-        Text('程序文件').fontColor(MUTED).fontSize(15).fontWeight(FontWeight.Medium)
-        Blank()
-        Button(this.fileName ? '重新选择' : '选择 HEX 文件')
-          .fontSize(15).fontColor(TEAL).fontWeight(FontWeight.Medium)
-          .backgroundColor('#E2F4EE').height(42).padding({ left: 18, right: 18 })
-          .enabled(!this.busy && !this.picking && !this.confirming)
-          .onClick(() => { this.selectFile(); })
-      }.width('100%')
-      Text(this.fileName || '尚未选择文件')
-        .fontColor(INK).fontSize(22).fontWeight(FontWeight.Medium)
-        .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(this.summary || '选择 Keil 导出的 Intel HEX 程序，容量 8 KiB，地址 0000–1FFFH。')
-        .fontSize(14).fontColor(MUTED).lineHeight(22)
-    }.width('100%').alignItems(HorizontalAlign.Start)
-    .padding(22).backgroundColor(Color.White).borderRadius(22)
-  }
-
-  @Builder
-  progressBox() {
-    Column({ space: 14 }) {
-      Row({ space: 8 }) {
-        Text(this.title).fontSize(21).fontWeight(FontWeight.Bold)
-          .fontColor(this.failed ? '#FFCCB7' : '#FFFFFF').layoutWeight(1)
-        Text(this.percent + '%').fontSize(23).fontWeight(FontWeight.Medium).fontColor('#8CE9CC')
-      }.width('100%')
-      Progress({ value: this.percent, total: 100, type: ProgressType.Linear })
-        .color(this.failed ? '#FFAF90' : '#76E4BE').backgroundColor('#3D6262')
-        .style({ strokeWidth: 7 }).width('100%')
-      Text(this.hint).fontSize(15).fontColor('#E4F2F1').lineHeight(24)
-      if (this.detected.length > 0 && this.detected !== this.hint) {
-        Text(this.detected).fontSize(13).fontColor('#93CFC5')
+  private async serial(req: Request): Promise<void> {
+    this.occupied = 'uart';
+    const token = ++this.session;
+    let port: CH340 | undefined = undefined;
+    try {
+      port = await CH340.open(req.rate, req.bits, req.parity, req.stop, true);
+      if (token !== this.session || !this.foreground) return;
+      this.uart = port;
+      this.emit('connected');
+      while (token === this.session) {
+        const bytes = await port.receive(60);
+        if (bytes.length !== 0 && token === this.session) this.emit('rx', this.b64.encodeToStringSync(bytes));
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
-    .padding(22).backgroundColor('#103D3F').borderRadius(22)
+    } finally {
+      this.uart = undefined;
+      while (this.sending) await waitMs(10);
+      port?.close();
+      this.occupied = '';
+      this.emit('closed');
+      this.refresh();
+    }
   }
 
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        this.heading()
-        this.fileBox()
-        this.progressBox()
-        Row({ space: 12 }) {
-          if (this.busy && this.canCancel) {
-            Button('取消等待').width('100%').height(54).fontSize(17)
-              .fontColor(TEAL).backgroundColor('#D8ECE6').onClick(() => { this.device?.cancel(); })
-          } else {
-            Button('只检测芯片').layoutWeight(1).height(54).fontSize(16)
-              .fontColor(TEAL).backgroundColor('#D8ECE6')
-              .enabled(!this.busy && !this.picking && !this.confirming)
-              .onClick(() => { this.start(false); })
-            Button(this.busy ? '处理中…' : '开始烧录').layoutWeight(1.4).height(54)
-              .fontColor(Color.White).fontWeight(FontWeight.Medium).backgroundColor(TEAL).fontSize(17)
-              .enabled(this.fileName.length > 0 && !this.busy && !this.picking && !this.confirming)
-              .onClick(() => { this.confirm(); })
-          }
-        }.width('100%')
-        Text('首次使用建议先检测芯片。检测不会擦写。烧录时请保持本应用在前台，完成后再断开 USB。')
-          .width('100%').fontColor(MUTED).fontSize(14).lineHeight(23)
-      }.width('100%').constraintSize({ maxWidth: 740 }).padding({ left: 18, right: 18, top: 26, bottom: 24 })
-    }.width('100%').height('100%').backgroundColor(BG).align(Alignment.Top)
+    Column() {
+      Web({ src: $rawfile('index.html'), controller: this.controller })
+        .javaScriptAccess(true)
+        .domStorageAccess(true)
+        .fileAccess(false)
+        .zoomAccess(false)
+        .javaScriptProxy({ object: this.api, name: 'djDevice', methodList: ['post'], controller: this.controller })
+        .onOverrideUrlLoading((request: WebResourceRequest): boolean => {
+          return !request.getRequestUrl().startsWith('resource://rawfile/index.html');
+        })
+        .onPageEnd(() => {
+          this.live = true;
+          this.emit('native');
+          this.refresh();
+        })
+        .width('100%').height('100%')
+    }.width('100%').height('100%')
   }
 }

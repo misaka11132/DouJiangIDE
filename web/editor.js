@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { EditorState } from '@codemirror/state';
+import { createCompletions } from './completion.js';
+import { EditorState, Prec } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -19,7 +20,9 @@ import {
   indentWithTab,
   undo,
   redo,
-  indentMore,
+  copyLineDown,
+  deleteLine,
+  toggleLineComment,
 } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
 import {
@@ -36,7 +39,7 @@ import {
   closeBrackets,
   closeBracketsKeymap,
   completionKeymap,
-  completeFromList,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import { openSearchPanel, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
@@ -53,13 +56,6 @@ const theme = HighlightStyle.define([
   { tag: [t.function(t.variableName), t.definition(t.variableName)], color: 'var(--blue)' },
   { tag: [t.operator, t.bracket, t.punctuation], color: 'var(--muted)' },
 ]);
-const names =
-  'sbit sfr sfr16 bit code data xdata idata interrupt using reentrant unsigned char int void return while for if else switch break P0 P1 P2 P3 IE IP SP SBUF SCON TCON TMOD PCON T2CON TL0 TH0 TL1 TH1 TF0 TF1 TR0 TR1 EA ET0 ET1 ES RI TI IT0 IT1 EX0 EX1 SM0 SM1 REN ACC PSW _nop_ _crol_ _cror_'.split(
-    ' ',
-  );
-const completion = completeFromList(
-  names.map((label, i) => ({ label, type: i < 22 ? 'keyword' : 'variable' })),
-);
 const special = new MatchDecorator({
   regexp: /\b(?:sbit|sfr16?|sfr|bit|code|idata|xdata|interrupt|using|reentrant|P[0-3])\b/g,
   decoration: Decoration.mark({ attributes: { style: 'color:var(--teal);font-weight:550' } }),
@@ -92,7 +88,8 @@ const phrases = {
   'Fold line': '折叠',
   'Unfold line': '展开',
 };
-export function startEditor(parent, changed, position) {
+export function startEditor(parent, changed, position, getProject, provider = null) {
+  const completion = createCompletions(getProject, provider);
   let states = new Map(),
     current = '';
   function cursor(state) {
@@ -122,17 +119,24 @@ export function startEditor(parent, changed, position) {
         syntaxHighlighting(theme),
         highlight,
         autocompletion({
-          override: [
-            (ctx) => {
-              const s = ctx.matchBefore(/\w*/);
-              return !ctx.explicit && (!s || s.text.length < 2) ? null : completion(ctx);
-            },
-          ],
+          override: completion.sources,
+          interactionDelay: 0,
+          activateOnTypingDelay: 100,
+          defaultKeymap: false,
+          optionClass: () => 'localHint',
           maxRenderedOptions: 10,
         }),
+        Prec.high(
+          keymap.of([
+            { key: 'Tab', run: completion.tab },
+            { key: 'Mod-d', run: copyLineDown, preventDefault: true },
+            { key: 'Mod-Shift-k', run: deleteLine, preventDefault: true },
+            { key: 'Mod-/', run: toggleLineComment, preventDefault: true },
+            ...completionKeymap,
+          ]),
+        ),
         keymap.of([
           ...closeBracketsKeymap,
-          ...completionKeymap,
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
@@ -198,7 +202,9 @@ export function startEditor(parent, changed, position) {
       v.focus();
     },
     type: (s) => {
-      if (s === 'tab') indentMore(v);
+      if (s === 'tab') completion.tab(v);
+      else if (s === 'complete') startCompletion(v);
+      else if (s === 'deleteLines') deleteLine(v);
       else v.dispatch(v.state.replaceSelection(s));
       v.focus();
     },

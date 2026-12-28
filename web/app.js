@@ -1021,7 +1021,7 @@ on('bigger', () => {
   schedule();
 });
 on('about', async () => {
-  const label = '豆浆IDE 2.1.0 · C51';
+  const label = '豆浆IDE 1.0.0 · C51';
   const a = await ask(
     label,
     'SDCC 4.2.0 · MCS-51 / small\n编译和草稿均在本机完成。F7 编译，Ctrl+S 保存草稿，Ctrl+Shift+S 导出，Ctrl+F 查找。\n输入 del 后按 Tab 可补全，Ctrl+空格打开候选。Ctrl+D 复制行，Ctrl+Shift+K 删除行，Ctrl+/ 注释。Ctrl+滚轮缩放，F11 专注编辑。拖选日志后按 Delete 删除选中记录。\n\n关闭标签不删除文件。点击左侧文件切换编译目录。打开 ZIP 可读取首个 Keil 4 目标的 C 文件与头文件。仅支持部分 C51 扩展，延时须实测。\n\nUSB 串口仅限鸿蒙应用和单个 CH340（1A86:7523）。下载会覆盖原程序，请提前备份。\n\n原创部分按 GPL-3.0-or-later 授权。',

@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.doujiang.stcisp",
     "vendor": "DouJiangIDE",
-    "versionCode": 20100,
-    "versionName": "2.1.0",
+    "versionCode": 20101,
+    "versionName": "1.0.0",
     "icon": "$media:app_layered_image",
     "label": "$string:app_name"
   }

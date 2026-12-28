@@ -1,4 +1,4 @@
-"""Offline regression for 2.1.0. Uses Chromium + Playwright, no network or USB."""
+"""Offline regression for 1.0.0. Uses Chromium + Playwright, no network or USB."""
 from playwright.sync_api import sync_playwright
 from tempfile import TemporaryDirectory
 from pathlib import Path

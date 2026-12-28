@@ -1,7 +1,7 @@
 {
   "modelVersion": "5.0.0",
   "name": "doujiangide",
-  "version": "2.1.0",
+  "version": "1.0.0",
   "description": "C51 IDE for HarmonyOS",
   "dependencies": {}
 }

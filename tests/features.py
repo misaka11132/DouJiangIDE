@@ -1,4 +1,4 @@
-"""User-facing 2.1.0 regressions. Chromium and local files only."""
+"""User-facing 1.0.0 regressions. Chromium and local files only."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright

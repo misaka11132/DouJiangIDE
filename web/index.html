@@ -71,7 +71,7 @@
         <div id="touchKeys"><button data-key="tab" title="补全或缩进">⇥</button><button data-key="complete" title="补全列表">ƒ</button><button data-key="deleteLines" title="删除选中行">⌫</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
       </section>
       <section id="bottom">
-        <div id="grip"></div>
+        <div id="grip" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="输出面板高度"></div>
         <div class="panelTabs">
           <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i>构建输出</button>
           <button id="serialTab" class="panelTab"><i data-i="Cable"></i>串口助手<span class="dot" hidden id="serialDot"></span></button>
@@ -96,7 +96,7 @@
             <label>接收 <select id="rxMode"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select></label>
             <label><input id="stamp" type="checkbox" checked>时间戳</label>
             <label><input id="follow" type="checkbox" checked>滚动</label>
-            <label><input id="cycle" type="checkbox">定时</label><input id="interval" type="number" min="100" max="60000" value="1000" title="定时发送间隔"><span>ms</span>
+            <label><input id="cycle" type="checkbox">定时</label><input id="interval" type="number" min="100" max="60000" value="1000" title="定时发送间隔"><span class="durationUnit">ms</span>
           </div>
           <div class="console" id="serialLog" tabindex="0" aria-label="串口记录"></div>
           <div class="sender">
@@ -132,7 +132,7 @@
           <p id="softHelp" hidden></p>
           <button class="subtle" id="testSoft" hidden><i data-i="ScanLine"></i>验证软复位</button>
         </div>
-        <button id="detect"  class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
+        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
       </div>
       <section class="firmware">
         <h3>程序文件</h3>

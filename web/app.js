@@ -537,8 +537,9 @@ function modeUI() {
   $('useClock').hidden=!native||!detected||detected===soft;
   if(detected)text('useClock','采用检测值 · '+$('soft').querySelector('option[value="'+detected+'"]').text.split('·')[1]);
   $('entryStep').value=installed?'ready':'first';
+  $('detect').hidden = !native || (installed && !!soft);
   $('stepLine').hidden = !soft || !native;
-  $('testSoft').hidden = !soft || !native;
+  $('testSoft').hidden = !soft || !native || !installed;
   $('softHelp').hidden = !soft;
   if (!soft) return;
   $('boot').value='2400';
@@ -574,7 +575,7 @@ function setFirmware(name, hex, manual) {
 }
 function update() {
   const busy = !!uart?.busy();
-  $('flash').title = native ? (firmware ? '烧录已选固件' : '先编译再确认烧录') : '导出已编译的 HEX';
+  $('flash').title = firmware ? '烧录已选固件' : '先编译再确认烧录';
   for (const id of [
     'chip',
     'boot',
@@ -599,7 +600,7 @@ function update() {
   $('flash').hidden=!native;
   $('entryStep').disabled=$('useClock').disabled=isp||!!buildTask;
   $('testSoft').disabled=isp||busy||!!buildTask;
-  text('exportNote', (project.gbk?'GBK':'UTF-8')+' · '+(firmware&&!firmware.manual?'Keil 工程附当前 HEX':'编译成功后可导出 HEX'));
+  text('exportNote', (project.gbk?'GBK':'UTF-8')+' · '+(firmware?.manual?'外部 HEX 单独导出':firmware?'Keil 工程附当前 HEX':'编译成功后可导出 HEX'));
   $('build').title = buildTask ? '停止编译' : '编译当前目录  F7';
   text('compileLabel', buildTask ? '停止' : '编译');
   $('source').inert = isp;
@@ -608,10 +609,10 @@ function update() {
   $('exportHex').disabled = !firmware;
   $('burn').disabled = isp || busy || !firmware || !!buildTask;
   $('flash').disabled = !!buildTask || isp || (native && busy) || (!active && !firmware);
-  text('flashLabel', native ? '烧录' : '导出 HEX');
+  text('flashLabel','烧录');
   $('focus').disabled=isp;
   $('burn').hidden = !native;
-  $('detect').hidden = !native;
+  $('detect').hidden = !native || (installed && !!project.soft);
   uart?.update();
 }
 function diag(s) {
@@ -729,7 +730,7 @@ function stage(label, detail, n = 0, error = false) {
   if (isp || error) $('ispStatus').scrollIntoView({ block: 'nearest' });
 }
 function program(write, probe=false) {
-  if (!native) return exportHex();
+  if (!native) return;
   if (isp || buildTask || reading || uart.busy()) return toast('请先关闭串口并等待当前操作完成。');
   if (write && (!firmware || firmware.rev !== rev)) {
     compile(true);
@@ -934,9 +935,7 @@ on('saveAll', () => {
   }
 });
 on('build', () => compile());
-on('flash', () =>
-  native ? program(true) : firmware ? exportHex() : toast('先点「编译」，成功后再导出 HEX。'),
-);
+on('flash',()=>program(true));
 on('burn', () => program(true));
 on('detect', () => program(false));
 on('cancel', () => post('cancel'));

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; worker-src blob:; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>豆浆IDE · C51</title>
+  <style>/*theme*/</style>
+</head>
+<body>
+<div id="ide">
+  <header>
+    <button id="treeBtn" title="工程文件" class="icon"><i data-i="PanelLeft"></i></button>
+    <div class="logo">@@LOGO@@<b>豆浆<span>IDE</span></b></div>
+    <span class="badge">C51</span>
+    <div class="sep"></div>
+    <div class="bar">
+      <button id="open" title="打开源码、Keil 工程 ZIP 或 HEX" class="quiet"><i data-i="FolderOpen"></i><span>打开</span></button>
+      <button id="save" title="保存草稿  Ctrl+S" class="quiet"><i data-i="Save"></i><span>保存</span></button>
+      <button id="undo" title="撤销" class="icon"><i data-i="Undo2"></i></button>
+      <button id="redo" title="重做" class="icon"><i data-i="Redo2"></i></button>
+    </div>
+    <div class="grow"></div>
+    <button id="search" title="查找和替换  Ctrl+F" class="icon"><i data-i="Search"></i></button>
+    <button id="theme" title="切换明暗主题" class="icon"><i data-i="Moon"></i></button>
+    <div class="sep second"></div>
+    <button id="build" class="secondary" title="编译当前工程  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
+    <button id="flash" class="primary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
+    <button id="rightBtn" class="icon" title="ISP 设置"><i data-i="Settings2"></i></button>
+  </header>
+  <main>
+    <div id="shade"></div>
+    <aside id="tree">
+      <div class="sectionHead"><strong>工程</strong><div class="grow"></div>
+        <button id="newProject" class="icon" title="新建工程"><i data-i="FolderPlus"></i></button>
+        <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
+        <button id="hideTree" title="收起" class="icon narrow"><i data-i="X"></i></button>
+      </div>
+      <div class="rootTitle"><i data-i="ChevronDown"></i><i data-i="FolderOpen"></i><span id="title"></span></div>
+      <div id="files"></div>
+      <div id="fileActions">
+        <button id="saveSource" class="quiet"><i data-i="FileDown"></i>导出当前文件</button>
+        <button id="saveZip" class="quiet"><i data-i="FolderArchive"></i>导出工程 ZIP</button>
+        <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或工程</button>
+      </div>
+      <section class="config">
+        <h3>编译配置</h3>
+        <label>源码语法<select id="language"><option value="1">C51 兼容模式</option><option value="0">SDCC 原生 C</option></select></label>
+        <label>源码导出编码<select id="encoding"><option value="0">UTF-8</option><option value="1">GBK</option></select></label>
+        <div class="scale"><span>字号</span><button id="smaller" class="icon">−</button><b id="size">16</b><button class="icon" id="bigger">+</button></div>
+        <button id="about" class="quiet"><i data-i="Info"></i>关于与开源许可</button>
+      </section>
+    </aside>
+    <article>
+      <section id="source">
+        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="editor"></div>
+        <div id="touchKeys"><button data-key="tab">⇥</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
+      </section>
+      <section id="bottom">
+        <div id="grip"></div>
+        <div class="panelTabs">
+          <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i>构建输出</button>
+          <button id="serialTab" class="panelTab"><i data-i="Cable"></i>串口助手<span class="dot" hidden id="serialDot"></span></button>
+          <div class="grow"></div>
+          <button class="icon" title="清空当前面板" id="clear"><i data-i="Eraser"></i></button>
+          <button class="icon" title="展开或还原面板" id="expand"><i data-i="Maximize2"></i></button>
+          <button class="icon" title="折叠或展开面板" id="min"><i data-i="ChevronDown"></i></button>
+        </div>
+        <div id="output" class="console" aria-live="polite"></div>
+        <div id="serial" hidden>
+          <div class="serialBar">
+            <select id="baud" title="串口波特率"></select>
+            <select id="bits" title="数据位"><option value="8">8 位</option><option value="7">7 位</option><option value="6">6 位</option></select>
+            <select id="parity" title="校验"><option value="N">无校验</option><option value="E">偶校验</option><option value="O">奇校验</option></select>
+            <select id="stop" title="停止位"><option value="1">1 停止位</option><option value="2">2 停止位</option></select>
+            <button id="connect" class="primary">打开串口</button>
+            <span id="counter">RX 0 · TX 0</span>
+          </div>
+          <div class="serialBar slim">
+            <label>接收 <select id="rxMode"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select></label>
+            <label><input id="stamp" type="checkbox" checked>时间戳</label>
+            <label><input id="follow" type="checkbox" checked>滚动</label>
+            <label><input id="cycle" type="checkbox">定时</label><input id="interval" type="number" min="100" max="60000" value="1000" title="定时发送间隔"><span>ms</span>
+          </div>
+          <div class="console" id="serialLog"></div>
+          <div class="sender">
+            <select id="txMode" title="发送格式"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select>
+            <input id="sendText" maxlength="1536" placeholder="00 01" autocomplete="off" spellcheck="false" list="commands">
+            <datalist id="commands"></datalist>
+            <select id="ending" title="附加结束符"><option value="none">不追加</option><option value="crlf">CRLF</option><option value="lf">LF</option><option value="cr">CR</option></select>
+            <button id="send" class="primary"><i data-i="ArrowUpRight"></i>发送</button>
+          </div>
+        </div>
+      </section>
+    </article>
+    <aside id="inspector">
+      <div class="sectionHead"><i data-i="Cpu"></i><strong>ISP 烧录</strong><div class="grow"></div><button id="hideRight" class="icon" title="收起面板"><i data-i="X"></i></button></div>
+      <div class="hardware">
+        <div class="device"><i data-i="Usb"></i><div><b id="usb">CH340</b><span id="usbNote">自动识别串口</span></div><span class="signal"></span></div>
+        <label>芯片型号<select id="chip"></select></label>
+        <div class="rates"><label>握手波特率<select id="boot"></select></label><label>下载波特率<select id="rate"></select></label></div>
+        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
+      </div>
+      <section class="firmware">
+        <h3>程序文件</h3>
+        <div class="fwCard"><div class="fwHead"><i data-i="FileBox"></i><b id="fwName">等待编译</b></div>
+        <div id="fwInfo"></div><div class="meter"><div id="used"></div></div>
+        <div id="fwSize"></div></div>
+        <div class="firmBtns"><button class="subtle" id="pickHex"><i data-i="FolderOpen"></i>载入 HEX</button><button class="subtle" id="exportHex" disabled><i data-i="Download"></i>导出 HEX</button></div>
+      </section>
+      <section id="ispStatus"><div><b id="stage">等待连接</b><span id="percent"></span></div><div class="meter"><div id="progress"></div></div><p id="detail">使用 USB 数据线连接 CH340。</p><button class="subtle" id="cancel" hidden>取消等待</button></section>
+      <button id="burn" class="primary"><i data-i="Zap"></i>开始烧录</button>
+    </aside>
+  </main>
+  <footer>
+    <button id="chipLink"><i data-i="Cpu"></i><span id="footChip"></span></button>
+    <span id="runtime">SDCC 4.2.0</span><span id="state"></span><div class="grow"></div>
+    <span id="pos"></span><span id="codec">UTF-8</span><span class="footMode">C51</span>
+  </footer>
+</div>
+<input type="file" id="picker" multiple accept=".zip,.uvproj,.c,.h,.hex,.ihx" hidden>
+<div id="toast" role="status" hidden></div>
+<div id="veil" hidden><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="question">
+  <h2 id="question"></h2><p id="explain"></p><input hidden id="answer" maxlength="56" autocomplete="off">
+  <div id="choices"></div>
+</div></div>
+<script type="application/octet-stream" id="engine">@@ENGINE@@</script>
+<script type="application/octet-stream" id="notices">@@LICENSES@@</script>
+<script>/*app*/</script>
+</body>
+</html>

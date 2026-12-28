@@ -2,7 +2,7 @@
 
 鸿蒙 Stage 工程，包名 com.doujiang.stcisp，版本号 10001。应用入口位于 entry/src/main/ets/pages/Index.ets。
 
-请用 DevEco Studio 26.0.0 Release 打开本文件所在目录。应用商店提交流程见压缩包根目录的《从这里开始》。项目不包含用户签名信息或可直接上传的发布包。
+请用 DevEco Studio 26.0.0 Release 打开本文件所在目录。应用商店提交流程见压缩包根目录的START.txt。项目不包含用户签名信息或可直接上传的发布包。
 
 ## 调整与验证
 

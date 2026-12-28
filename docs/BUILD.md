@@ -42,12 +42,24 @@ Node 测试使用 TypeScript 5.6.3。UI 测试额外使用 Python Playwright 与
 npm --prefix tests ci
 npm --prefix tests test
 python3 tests/ui.py
+python3 tests/workspace.py
+~~~
+
+如已安装 uCsim 的 s51，可额外模拟验证 11.0592 MHz、12T 的点灯固件。下面的 HEX 输出仅供测试。
+
+~~~sh
+node tests/compile.mjs "" standard.hex soft.hex
+python3 tests/softisp.py soft.hex
 ~~~
 
 - run.cjs 覆盖 Intel HEX 解析、扇区边界、异常包、握手、取消、不同芯片容量与串口寄存器。
 - bridge.cjs 使用真实页面控制器逻辑替换外部设备及系统对象，检查取消确认、USB 互斥、草稿读写、收发与离开前台。
-- compile.mjs 执行完整工具链，检查位操作、旋转、空操作、中断、多文件、头文件、标准整数、链接库与编译错误。可选参数依次为 GBK 编码的点灯 C 文件和输出 HEX 路径。
+- compile.mjs 执行完整工具链，检查位操作、旋转、空操作、中断、多文件、头文件、标准整数、链接库与编译错误。可选参数依次为 GBK 编码的点灯 C 文件、普通 HEX 输出路径和带监听的 HEX 输出路径。
 - serial.mjs 检查原始字节、编解码、换行和输入校验。
 - ui.py 验证编辑器、导入导出、F7、错误定位、草稿恢复、布局、模拟 USB 桥接以及断网运行。
+- workspace.py 验证旧版草稿迁移、关闭与重开标签、同名 main.c 隔离、嵌套头文件、整个工作区 ZIP 往返、外部 HEX 保护、冲突拦截及减弱动效偏好。
+- softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器仅能检查寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
 测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
+
+SDK 可能提示文件夹选择能力未覆盖全部设备。应用在运行时检查相应系统能力。若设备没有此能力或不能读取所选目录，使用 ZIP 导入。未配置签名时构建仅产生未签名包。

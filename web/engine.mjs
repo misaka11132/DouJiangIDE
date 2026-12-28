@@ -17,6 +17,8 @@ export function engine() {
     '\nconst SDK=' +
     JSON.stringify({ headers: bundle('include', 'utf8'), libs: bundle('lib', 'base64') }) +
     ';\n' +
+    readFileSync(new URL('soft-isp.js', import.meta.url), 'utf8') +
+    '\n' +
     readFileSync(new URL('compiler.js', import.meta.url), 'utf8')
   );
 }

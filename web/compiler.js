@@ -58,7 +58,18 @@ async function invoke(tool, name, args, files, outputs, stdin = '') {
         Uint8Array.from(atob(v), (x) => x.charCodeAt(0)),
       );
   }
-  for (const [k, v] of Object.entries(files)) fs.writeFile(k, v);
+  const created = new Set();
+  for (const [k, v] of Object.entries(files)) {
+    let path = '';
+    for (const part of k.split('/').slice(0, -1)) {
+      path += part + '/';
+      if (!created.has(path)) {
+        fs.mkdir(path.slice(0, -1));
+        created.add(path);
+      }
+    }
+    fs.writeFile(k, v);
+  }
   let rc = mod.callMain(args.slice());
   if (rc || log.some((x) => /^\?ASlink-(Error|Warning)|undefined global|^.*\berror\s*\d*\s*:/i.test(x)))
     stepError(name);
@@ -143,12 +154,18 @@ function convert(code, file) {
     })
     .join('\n');
 }
-async function compile(project, compat) {
+async function compile(project, compat, soft) {
   const all = Object.keys(project);
   if (
     !all.length ||
     all.length > 48 ||
-    !all.every((n) => /^[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,60}\.[ch]$/i.test(n))
+    !all.every(
+      (n) =>
+        n.length <= 240 &&
+        /^(?:[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}\/){0,12}[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,60}\.[ch]$/i.test(
+          n,
+        ),
+    )
   )
     throw Error('工程文件名无效');
   const names = all.filter((f) => /\.c$/i.test(f));
@@ -156,16 +173,33 @@ async function compile(project, compat) {
   const sources = Object.create(null),
     rels = Object.create(null),
     units = [];
-  const canonical = new Map([...Object.keys(SDK.headers), ...all].map((x) => [x.toLowerCase(), x]));
+  const canonical = new Map(all.map((x) => [x.toLowerCase(), x]));
+  const standard = new Map(Object.keys(SDK.headers).map((x) => [x.toLowerCase(), x]));
+  function include(file, path) {
+    const raw = path.replace(/\\/g, '/').toLowerCase();
+    const parts = file.toLowerCase().split('/').slice(0, -1);
+    for (const piece of raw.split('/')) {
+      if (piece === '..') {
+        if (!parts.length) throw Error('头文件超出当前编译目录 ' + path);
+        parts.pop();
+      } else if (piece && piece !== '.') parts.push(piece);
+    }
+    const local = canonical.get(parts.join('/')) || canonical.get(raw);
+    if (local) return '/src/' + local;
+    const base = raw.split('/').pop();
+    const matches = all.filter((x) => x.toLowerCase().endsWith('/' + base));
+    if (matches.length > 1) throw Error('同名头文件，请在 #include 中指定相对路径 ' + path);
+    if (matches.length === 1) return '/src/' + matches[0];
+    return standard.get(base === 'intrinsic.h' ? 'intrins.h' : base);
+  }
   for (const file of all) {
     sources[file] =
       project[file]
         .replace(/^\uFEFF/, '')
         .replace(/\r\n?/g, '\n')
         .replace(/^(\s*#\s*include\s*)[<"]([^">]+)[">]/gm, (full, p, path) => {
-          let base = path.split(/[\\/]/).pop().toLowerCase();
-          if (base === 'intrinsic.h') base = 'intrins.h';
-          return canonical.has(base) ? p + '"' + canonical.get(base) + '"' : full;
+          const key = include(file, path);
+          return key ? p + '"' + key + '"' : full;
         }) + '\n';
   }
   // Use stable ASCII object names even for Chinese filenames.
@@ -190,7 +224,8 @@ async function compile(project, compat) {
       sources,
       ['out.i'],
     );
-    const content = compat ? convert(pp['out.i'], c) : pp['out.i'];
+    let content = compat ? convert(pp['out.i'], c) : pp['out.i'];
+    if (soft) content = armSoftISP(content, soft, c);
     status('编译  ' + c);
     const a = tag + '.asm',
       r = tag + '.rel';
@@ -204,6 +239,8 @@ async function compile(project, compat) {
     );
     status('汇编  ' + c);
     const obj = await invoke(DJas, 'sdas8051', ['-plosgffw', r, a], asm, [r]);
+    if (soft && /^_main:\s*$/m.test(asm[a]) && !/^_djisp_isr:\s*$/m.test(asm[a]))
+      throw Error('软复位需要标准 main(void) 函数。请检查入口或改用手动模式。');
     units.push({ r, main: /^_main:\s*$/m.test(asm[a]) });
     rels[r] = obj[r];
   }
@@ -242,7 +279,8 @@ async function compile(project, compat) {
 self.onmessage = async (e) => {
   log.length = 0;
   try {
-    const hex = await compile(e.data.files, e.data.compat);
+    if (e.data.soft && e.data.chip !== 0xf002) throw Error('软复位仅支持 STC89C52RC。');
+    const hex = await compile(e.data.files, e.data.compat, e.data.soft);
     self.postMessage({ ok: true, hex, log });
   } catch (err) {
     self.postMessage({ ok: false, message: err.message || String(err), log });

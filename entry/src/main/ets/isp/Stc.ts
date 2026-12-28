@@ -127,10 +127,28 @@ export class Target {
     if (this.hz < 1000000 || this.hz > 41000000) throw new Error('晶振频率读数异常，未擦写。');
   }
 
+  clockProfile(): string {
+    if (this.modern || this.id !== 0xf002) return '';
+    const mode = (this.options & 1) ? '12' : '6';
+    if (Math.abs(this.hz / 11059200 - 1) < 0.02) return '11x' + mode;
+    if (Math.abs(this.hz / 12000000 - 1) < 0.02) return '12x' + mode;
+    return '';
+  }
+
+  clockHint(): string {
+    const profile = this.clockProfile();
+    if (!profile) return '';
+    return (profile.startsWith('11') ? '11.0592' : '12') + ' MHz / ' + profile.split('x')[1] + 'T';
+  }
+
   info(): string {
-    return getChip(this.id).name + '  ·  ' + hex(this.id) + '  ·  ' + this.version + '  ·  ' + (this.hz / 1000000).toFixed(3) + ' MHz';
+    return getChip(this.id).name + '  ·  ' + hex(this.id) + '  ·  ' + this.version + '  ·  ' + (this.hz / 1000000).toFixed(3) + ' MHz' +
+      (this.clockHint() ? ' · 软复位参考 ' + this.clockHint() : '');
   }
 }
+
+// Private to IDE-built opt-in firmware. The ROM sync byte and erase checks are unchanged.
+export const SOFT_ISP: number[] = [0xd5, 0x4a, 0x49, 0x53, 0x50, 0xa6, 0x39, 0xc3];
 
 export class Programmer {
   private io: Link;
@@ -142,13 +160,18 @@ export class Programmer {
   detail: string = '';
   private step: string = '';
 
+  private soft: boolean;
+  private profile: string;
   private boot: number;
   private rate: number;
   private expected: Chip;
 
-  constructor(io: Link, report: Report, id: number = 0xf002, boot: number = 2400, rate: number = 2400) {
+  constructor(io: Link, report: Report, id: number = 0xf002, boot: number = 2400, rate: number = 2400, soft: boolean = false, profile: string = '') {
     this.expected = getChip(id);
     if (!BOOT_RATES.includes(boot) || !ISP_RATES.includes(rate)) throw new Error('ISP 波特率无效。');
+    if (soft && (id !== 0xf002 || boot !== 2400)) throw new Error('软复位仅支持 STC89C52RC，握手波特率为 2400。');
+    this.soft = soft;
+    this.profile = profile;
     this.boot = boot;
     this.rate = rate;
     this.io = io;
@@ -164,13 +187,29 @@ export class Programmer {
   }
 
   private async sync(): Promise<Target> {
-    this.report('请将单片机断电再上电', '25 秒内重启 C51 电源。保持 CH340 和 USB 连接，无需按复位键。', 3);
+    this.check();
+    if (this.soft) {
+      this.report('尝试串口软复位', '正在触发板上监听程序，请保持供电。', 2);
+      this.check();
+      await this.io.send(new Uint8Array(SOFT_ISP));
+      // At 2400 8N1, allow ~34 ms for the trigger to leave the CH340.
+      await waitMs(48);
+      this.check();
+    } else {
+      this.report('请将单片机断电再上电', '25 秒内重启 C51 电源。保持 CH340 和 USB 连接，无需按复位键。', 3);
+    }
     const deadline = Date.now() + 25000;
+    let fallback = false;
     let partial = 0;
     const pulse = new Uint8Array([0x7f]);
     while (Date.now() < deadline) {
       this.check();
       const start = Date.now();
+      if (this.soft && !fallback && !this.rx.pending() && deadline - start < 23400) {
+        fallback = true;
+        this.report('未收到软复位应答', '首次启用或时钟不匹配时，请现在给单片机断电再上电，保持 CH340 连接。', 3);
+        this.check();
+      }
       if (!this.rx.pending()) await this.io.send(pulse);
       const chunk = await this.io.receive(32);
       this.rx.feed(chunk);
@@ -257,6 +296,11 @@ export class Programmer {
     const target = await this.sync();
     if (image && target.id !== this.expected.id) {
       throw new Error('选中 ' + this.expected.name + '，实际检测到 ' + getChip(target.id).name + '。未擦写，请确认型号。');
+    }
+    if (image && this.soft && this.profile && target.clockProfile() !== this.profile) {
+      const advice = target.clockHint() ? '请改选 ' + target.clockHint() + ' 后重新编译。' :
+        '本次未能确认时钟，请使用手动模式。';
+      throw new Error('软复位时钟不匹配，未擦写。' + advice);
     }
     this.detail = target.info();
     this.modern = target.modern;

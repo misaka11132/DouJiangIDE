@@ -4,7 +4,7 @@ import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { util } from '@kit.ArkTS';
 import { CH340, usbLabel } from '../isp/CH340';
-import { selectDocuments, saveDocument, loadDraft, saveDraft } from '../isp/Documents';
+import { selectDocuments, selectFolder, saveDocument, loadDraft, saveDraft } from '../isp/Documents';
 import { Programmer, getChip, waitMs } from '../isp/Stc';
 import { parseHex, HexImage } from '../isp/Hex';
 
@@ -15,6 +15,8 @@ class Request {
   chip: number = 0;
   boot: number = 0;
   rate: number = 0;
+  soft: boolean = false;
+  profile: string = '';
   bits: number = 8;
   parity: string = 'N';
   stop: number = 1;
@@ -132,18 +134,19 @@ struct Index {
         return;
       }
       if (this.documents || this.pending || this.occupied === 'isp') throw new Error('请等待当前操作完成。');
-      if (op === 'open' || op === 'save') {
+      if (op === 'open' || op === 'folder' || op === 'save') {
         this.documents = true;
         try {
-          if (op === 'open') {
-            const files = await selectDocuments(this.contextOfPage());
+          if (op === 'open' || op === 'folder') {
+            const files = op === 'folder' ? await selectFolder(this.contextOfPage()) :
+              await selectDocuments(this.contextOfPage());
             for (const doc of files) {
               for (let i = 0; i < doc.body.length; i += 48000) {
                 this.emit('part', doc.body.slice(i, i + 48000));
               }
               this.emit('file', doc.name);
             }
-            this.emit('opened');
+            this.emit('opened', op);
           } else {
             const saved = await saveDocument(this.contextOfPage(), req.name, req.body);
             this.emit('export', saved ? req.name : '');
@@ -161,7 +164,8 @@ struct Index {
         this.getUIContext().showAlertDialog({
           title: '确认覆盖原程序？',
           message: chip.name + '  ·  ' + req.name.slice(0, 80) + '  ·  ' + image.used +
-            ' 字节\n请确认程序适用并已备份。芯片设置可能导致 EEPROM 随擦除丢失。开始后请保持前台和供电。',
+            ' 字节' + (req.soft === true ? '\n将向串口发送软复位指令，首次使用可能仍需重上电。' : '') +
+            '\n请确认程序适用并已备份。芯片设置可能导致 EEPROM 随擦除丢失。开始后请保持前台和供电。',
           primaryButton: { value: '取消', action: () => { this.dismiss(); } },
           secondaryButton: { value: '确认烧录', fontColor: '#B23E2B', action: () => {
             this.pending = false;
@@ -197,7 +201,7 @@ struct Index {
       if (token !== this.session || !this.foreground) throw new Error('已取消，未擦写。');
       const task = new Programmer(port, (label: string, detail: string, value: number) => {
         this.emit('progress', label, detail, value);
-      }, req.chip, req.boot, req.rate);
+      }, req.chip, req.boot, req.rate, req.soft === true, req.profile || '');
       this.task = task;
       await task.run(image);
     } catch (err) {

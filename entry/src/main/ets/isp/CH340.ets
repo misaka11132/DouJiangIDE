@@ -1,7 +1,7 @@
 // USB Host, not a /dev/tty path. Only WCH 1A86:7523 is supported.
 // Register sequence based on usb-serial-for-android's Ch34xSerialDriver (MIT).
 import { usbManager } from '@kit.BasicServicesKit';
-import { Link, waitMs } from './Stc';
+import { Link, waitMs, UART_RATES } from './Stc';
 
 export function findBridges(): usbManager.USBDevice[] {
   return usbManager.getDevices().filter((d: usbManager.USBDevice) =>
@@ -34,7 +34,7 @@ export class CH340 implements Link {
     this.pipe = usbManager.connectDevice(dev);
   }
 
-  static async open(): Promise<CH340> {
+  static async open(rate: number = 2400, dataBits: number = 8, parity: string = 'N', stopBits: number = 1, serial: boolean = false): Promise<CH340> {
     const list = findBridges();
     if (list.length === 0) throw new Error('未发现 CH340（1A86:7523）。请接入 OTG 数据线，并退出其他串口应用。');
     if (list.length > 1) throw new Error('发现多块 CH340。为防写错，请只接目标开发板。');
@@ -58,7 +58,7 @@ export class CH340 implements Link {
               throw new Error('串口被占用，请退出 Serial USB Terminal 并重新插线。');
             }
             port.claimed = true;
-            await port.init();
+            await port.init(rate, dataBits, parity, stopBits, serial);
             return port;
           } catch (err) {
             port.close();
@@ -81,24 +81,37 @@ export class CH340 implements Link {
     return data;
   }
 
-  private async baud2400(): Promise<void> {
-    // 1,532,620,800 / 2400 / 64 = 9978; reload 0xd906, prescaler 1.
-    await this.control(0x9a, 0x1312, 0xd981);
-    await this.control(0x9a, 0x0f2c, 0x0006);
+  async setRate(rate: number): Promise<void> {
+    if (!UART_RATES.includes(rate)) throw new Error('不支持此波特率。');
+    let factor = Math.floor(1532620800 / rate);
+    let div = 3;
+    while (factor > 0xfff0 && div > 0) {
+      factor >>= 3;
+      div--;
+    }
+    if (factor > 0xfff0 || factor < 1) throw new Error('波特率超出范围。');
+    const reload = 65536 - factor;
+    await this.control(0x9a, 0x1312, (reload & 0xff00) | 0x80 | div);
+    await this.control(0x9a, 0x0f2c, reload & 255);
   }
 
-  private async init(): Promise<void> {
+  private async init(rate: number, bits: number, parity: string, stop: number, serial: boolean): Promise<void> {
+    if (![6, 7, 8].includes(bits) || !['N', 'O', 'E'].includes(parity) || ![1, 2].includes(stop)) {
+      throw new Error('串口帧参数无效。');
+    }
+    const format = 0xc0 | (bits - 5) | (stop === 2 ? 4 : 0) | (parity === 'O' ? 8 : (parity === 'E' ? 24 : 0));
     await this.control(0x5f, 0, 0, 2);
     await this.control(0xa1, 0, 0);
-    await this.baud2400();
+    await this.setRate(rate);
     await this.control(0x95, 0x2518, 0, 2);
-    await this.control(0x9a, 0x2518, 0xc3);
+    await this.control(0x9a, 0x2518, format);
     await this.control(0x95, 0x0706, 0, 2);
     await this.control(0xa1, 0x501f, 0xd90a);
-    await this.baud2400();
+    await this.setRate(rate);
     await this.control(0xa4, 0xffff, 0);
     await this.control(0x95, 0x0706, 0, 2);
-    await this.control(0x9a, 0x2518, 0xc3);
+    await this.control(0x9a, 0x2518, format);
+    if (serial) return;
     // Drop leftover bytes before a new session. Never reuse an old ACK.
     for (let i = 0; i < 8; i++) {
       if ((await this.receive(20)).length === 0) break;
@@ -110,6 +123,7 @@ export class CH340 implements Link {
   }
 
   async send(bytes: Uint8Array): Promise<void> {
+    if (this.closed) throw new Error("串口已关闭。");
     const n = await usbManager.bulkTransfer(this.pipe, this.output, bytes, 1500);
     if (n !== bytes.length) throw new Error('CH340 发送中断，检查 USB 数据线和供电。');
   }

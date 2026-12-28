@@ -1,11 +1,12 @@
 // STC89 / STC89A UART ISP. Protocol adapted from grigorig/stcgal (MIT).
-// Keep the boot rate across negotiation to avoid USB bridge switching races.
+// The default preserves the original 2400 bps handshake and transfer.
 // See THIRD_PARTY.txt. No attempt to read back protected program memory.
 import { HexImage, CAPACITY } from './Hex';
 
 export interface Link {
   send(bytes: Uint8Array): Promise<void>;
   receive(ms: number): Promise<Uint8Array>;
+  setRate(rate: number): Promise<void>;
   evenParity(): Promise<void>;
 }
 
@@ -71,7 +72,29 @@ export class Receiver {
   }
 }
 
-const BAUD = 2400;
+export class Chip {
+  id: number;
+  name: string;
+  capacity: number;
+  constructor(id: number, name: string, kib: number) {
+    this.id = id;
+    this.name = name;
+    this.capacity = 1024 * kib;
+  }
+}
+export const CHIPS: Chip[] = [
+  new Chip(0xf002, 'STC89C52RC', 8), new Chip(0xf001, 'STC89C51RC', 4),
+  new Chip(0xf101, 'STC89C51RD+', 4), new Chip(0xf102, 'STC89C52RD+', 8),
+  new Chip(0xf104, 'STC89C54RD+', 16), new Chip(0xf108, 'STC89C58RD+', 32)
+];
+export function getChip(id: number): Chip {
+  for (const chip of CHIPS) if (chip.id === id) return chip;
+  throw new Error('未支持芯片 ID ' + hex(id) + '，未擦写。');
+}
+export const BOOT_RATES: number[] = [2400, 4800, 9600];
+export const ISP_RATES: number[] = [2400, 4800, 9600, 19200, 38400, 57600, 115200];
+export const UART_RATES: number[] = [300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 115200, 230400, 460800];
+
 export class Target {
   modern: boolean;
   options: number;
@@ -79,7 +102,7 @@ export class Target {
   id: number;
   version: string;
 
-  constructor(s: Uint8Array) {
+  constructor(s: Uint8Array, baud: number = 2400) {
     if (s.length < 22 || (s[0] !== 0 && s[0] !== 0x50)) throw new Error('无法识别这颗芯片的引导程序。');
     this.modern = s[0] === 0x50;
     this.id = be(s, 20);
@@ -90,26 +113,22 @@ export class Target {
       this.version += '.' + (s[22] & 15);
     }
     this.version += String.fromCharCode(s[18]);
-    // The published 7.2.5C trace identifies as F051 (STC89C52),
-    // NOT F002 (STC89C52RC). Never silently substitute a different chip.
-    if (this.id !== 0xf002) {
-      throw new Error('识别到 ID ' + hex(this.id) + ' · ' + this.version +
-        '，与 STC89C52RC 的 F002 不符。未擦写。');
-    }
+    getChip(this.id);
+    if (this.modern && this.id !== 0xf002) throw new Error('未验证此型号的新版协议，未擦写。');
     if (this.modern) {
       if (this.version !== '7.2.5C') throw new Error('暂不支持此新版引导程序 ' + this.version + '，未擦写。');
-      this.hz = 12 * BAUD * be(s, 13);
+      this.hz = 12 * baud * be(s, 13);
     } else {
       let ticks = 0;
       for (let i = 1; i <= 15; i += 2) ticks += be(s, i);
       const clocks = (this.options & 1) ? 12 : 6;
-      this.hz = (ticks * BAUD * clocks) / 56;
+      this.hz = (ticks * baud * clocks) / 56;
     }
     if (this.hz < 1000000 || this.hz > 41000000) throw new Error('晶振频率读数异常，未擦写。');
   }
 
   info(): string {
-    return 'F002  ·  ' + this.version + '  ·  ' + (this.hz / 1000000).toFixed(3) + ' MHz';
+    return getChip(this.id).name + '  ·  ' + hex(this.id) + '  ·  ' + this.version + '  ·  ' + (this.hz / 1000000).toFixed(3) + ' MHz';
   }
 }
 
@@ -123,7 +142,15 @@ export class Programmer {
   detail: string = '';
   private step: string = '';
 
-  constructor(io: Link, report: Report) {
+  private boot: number;
+  private rate: number;
+  private expected: Chip;
+
+  constructor(io: Link, report: Report, id: number = 0xf002, boot: number = 2400, rate: number = 2400) {
+    this.expected = getChip(id);
+    if (!BOOT_RATES.includes(boot) || !ISP_RATES.includes(rate)) throw new Error('ISP 波特率无效。');
+    this.boot = boot;
+    this.rate = rate;
     this.io = io;
     this.report = report;
   }
@@ -137,7 +164,7 @@ export class Programmer {
   }
 
   private async sync(): Promise<Target> {
-    this.report('请将单片机断电再上电', '请在 25 秒内将普中 A2 左下角的电源开关关一次再打开。保持 USB 线连接，无需按复位键。', 3);
+    this.report('请将单片机断电再上电', '25 秒内重启 C51 电源。保持 CH340 和 USB 连接，无需按复位键。', 3);
     const deadline = Date.now() + 25000;
     let partial = 0;
     const pulse = new Uint8Array([0x7f]);
@@ -150,7 +177,7 @@ export class Programmer {
       const status = this.rx.take(true, false);
       if (status !== undefined) {
         this.check();
-        return new Target(status);
+        return new Target(status, this.boot);
       }
       if (this.rx.pending()) {
         if (!partial) partial = Date.now();
@@ -164,10 +191,14 @@ export class Programmer {
     throw new Error('未等到 STC 应答。检查板上电源及串口跳帽，关闭其他串口应用后重试。');
   }
 
-  private async command(request: number[], expected: number, timeout: number = 2200): Promise<Uint8Array> {
+  private async command(request: number[], expected: number, timeout: number = 2200, transition: boolean = false): Promise<Uint8Array> {
     this.check();
     const frame = hostFrame(new Uint8Array(request), this.modern);
     await this.io.send(frame);
+    if (transition && this.boot !== this.rate) {
+      await waitMs(100);
+      await this.io.setRate(this.rate);
+    }
     const until = Date.now() + timeout;
     while (Date.now() < until) {
       this.check();
@@ -187,8 +218,8 @@ export class Programmer {
     this.step = '握手';
     this.report('已识别芯片，正在确认通信', t.info(), 8);
     const factor = this.modern || (t.options & 1) !== 0 ? 32 : 16;
-    const div = Math.round(t.hz / BAUD / factor);
-    if (div < 2 || div > 65535 || Math.abs(t.hz / factor / div / BAUD - 1) > 0.03) {
+    const div = Math.round(t.hz / this.rate / factor);
+    if (div < 2 || div > 65535 || Math.abs(t.hz / factor / div / this.rate - 1) > 0.03) {
       throw new Error('串口时钟误差过大，未擦写。');
     }
     const reload = 65536 - div;
@@ -198,15 +229,17 @@ export class Programmer {
       const wait = t.hz < 10000000 ? 0x83 : (t.hz < 30000000 ? 0x82 : 0x81);
       await this.io.evenParity();
       await this.command([1, hi, lo, wait], 1);
+      if (this.boot !== this.rate) await this.io.setRate(this.rate);
       await waitMs(120);
       await this.command([5, 0, 0, 0x46, 0xb9], 5);
     } else {
       const wait = t.hz < 5000000 ? 0x83 :
         (t.hz < 10000000 ? 0x82 : (t.hz < 20000000 ? 0x81 : 0x80));
       const test = (div * 2) & 255;
-      await this.command([0x8f, hi, lo, 255 - hi, test, 0xa0, wait], 0x8f);
-      await this.command([0x8e, hi, lo, 255 - hi, test, 0xa0], 0x8e);
-      for (let i = 0; i < 4; i++) await this.command([0x80, 0, 0, 0x36, 1, 0xf0, 2], 0x80);
+      await this.command([0x8f, hi, lo, 255 - hi, test, 0xa0, wait], 0x8f, 2200, true);
+      if (this.boot !== this.rate) await this.io.setRate(this.boot);
+      await this.command([0x8e, hi, lo, 255 - hi, test, 0xa0], 0x8e, 2200, true);
+      for (let i = 0; i < 4; i++) await this.command([0x80, 0, 0, 0x36, 1, t.id >> 8, t.id & 255], 0x80);
     }
   }
 
@@ -220,7 +253,11 @@ export class Programmer {
       image.bytes.length % 512 !== 0 || image.length > image.bytes.length || image.used < 1)) {
       throw new Error('固件长度异常，未擦写。');
     }
+    if (image && image.bytes.length > this.expected.capacity) throw new Error('文件超过所选芯片容量，未擦写。');
     const target = await this.sync();
+    if (image && target.id !== this.expected.id) {
+      throw new Error('选中 ' + this.expected.name + '，实际检测到 ' + getChip(target.id).name + '。未擦写，请确认型号。');
+    }
     this.detail = target.info();
     this.modern = target.modern;
     await this.prepare(target);

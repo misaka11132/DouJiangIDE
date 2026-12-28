@@ -1,5 +1,5 @@
-// Only the 8 KiB program space. A hole in an Intel HEX file is erased flash.
-export const CAPACITY: number = 8192;
+// Always bound writes by both the chosen and detected target. A hole in an Intel HEX file is erased flash.
+export const CAPACITY: number = 32768;
 export const FILE_LIMIT: number = 256 * 1024;
 
 export class HexImage {
@@ -18,8 +18,9 @@ function problem(line: number, message: string): Error {
   return new Error('HEX 第 ' + line + ' 行 · ' + message);
 }
 
-export function parseHex(source: string): HexImage {
-  if (source.length > FILE_LIMIT) throw new Error('文件超过 256 KiB，请选择 51 单片机的 HEX 程序。');
+export function parseHex(source: string, capacity: number = 8192): HexImage {
+  if (![4096, 8192, 16384, 32768].includes(capacity)) throw new Error('程序区大小无效。');
+  if (source.length > FILE_LIMIT) throw new Error('文件超过 256 KiB，请选择 C51的 HEX 程序。');
   const rows = source.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const all = new Uint8Array(CAPACITY).fill(0xff);
   const seen = new Uint8Array(CAPACITY);
@@ -49,7 +50,7 @@ export function parseHex(source: string): HexImage {
     if (kind !== 0 && offset !== 0) throw problem(n, '记录地址不合法');
     if (kind === 0) {
       const start = base + offset;
-      if (start + size > CAPACITY) throw problem(n, '超出程序区 0000–1FFF，不写入 EEPROM');
+      if (start + size > capacity) throw problem(n, '超出所选芯片的 ' + capacity / 1024 + ' KiB 程序区，已阻止写入');
       for (let k = 0; k < size; k++) {
         const a = start + k;
         if (seen[a] && all[a] !== r[4 + k]) throw problem(n, '地址重叠且数据不一致');

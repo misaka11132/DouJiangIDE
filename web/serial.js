@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, text, on, options, clock, el, toast } from './ui.js';
+import { $, text, on, options, clock, el, toast, selecting } from './ui.js';
 import { serialBytes, base64, decode64 } from './files.js';
 import { UART_RATES } from '../entry/src/main/ets/isp/Stc.ts';
 export function initSerial(post, blocked, sync) {
@@ -43,7 +43,7 @@ export function initSerial(post, blocked, sync) {
     frames.push(f);
     if (frames.length > 480) frames.shift();
     print(f);
-    if ($('follow').checked) log.scrollTop = log.scrollHeight;
+    if ($('follow').checked && !selecting(log)) log.scrollTop = log.scrollHeight;
   }
   function clear() {
     frames.length = 0;
@@ -163,5 +163,10 @@ export function initSerial(post, blocked, sync) {
     }
   });
   update();
-  return { receive, clear, update, busy: () => open || connecting };
+  function remove(rows) {
+    const set = new Set(rows);
+    for (let i = frames.length - 1; i >= 0; i--) if (set.has(log.children[i])) frames.splice(i, 1);
+    redraw();
+  }
+  return { receive, clear, update, remove, busy: () => open || connecting };
 }

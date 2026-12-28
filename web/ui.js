@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
   PanelLeft,
+  PanelRight,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Scan,
+  Palette,
+  Copy,
+  Check,
   FolderOpen,
   FolderArchive,
   FilePlus2,
@@ -36,6 +44,14 @@ import {
 } from 'lucide';
 const icons = {
   PanelLeft,
+  PanelRight,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Scan,
+  Palette,
+  Copy,
+  Check,
   FolderOpen,
   FolderArchive,
   FilePlus2,
@@ -84,9 +100,7 @@ export function initIcons() {
     n.setAttribute('aria-label', n.title);
 }
 export function options(id, items, selected) {
-  $(id).replaceChildren(
-    ...items.map((i) => (Array.isArray(i) ? new Option(i[1], i[0]) : new Option(i, i))),
-  );
+  $(id).replaceChildren(...items.map((i) => (Array.isArray(i) ? new Option(i[1], i[0]) : new Option(i, i))));
   $(id).value = String(selected);
 }
 let toastTimer, dialogClose;
@@ -151,25 +165,20 @@ export function log(message, kind = '', jump) {
   if (jump) {
     row.classList.add('tap');
     row.tabIndex = 0;
-    row.onclick = jump;
+    row.onclick = () => {
+      if (getSelection().isCollapsed) jump();
+    };
     row.onkeydown = (e) => {
       if (e.key === 'Enter') jump();
     };
   }
   box.append(row);
   if (box.childNodes.length > 350) box.firstChild.remove();
-  box.scrollTop = box.scrollHeight;
-}
-export function closeSides() {
-  document.body.classList.remove('treeOpen', 'rightOpen');
-}
-export function right() {
-  closeSides();
-  document.body.classList.remove('rightOff');
-  document.body.classList.add('rightOpen');
+  if (!selecting(box)) box.scrollTop = box.scrollHeight;
 }
 const article = document.querySelector('article');
 export function panel(serial = false) {
+  setFocus(false);
   article.classList.remove('small');
   $('output').hidden = serial;
   $('serial').hidden = !serial;
@@ -178,23 +187,89 @@ export function panel(serial = false) {
   article.classList.toggle('serialOn', serial);
   if (serial && window.innerWidth < 621) article.classList.add('big');
 }
-export function initPanels() {
-  const root = document.body.classList;
-  on('treeBtn', () => {
-    root.remove('rightOpen');
-    root.toggle(innerWidth <= 990 ? 'treeOpen' : 'treeOff');
-  });
-  on('rightBtn', () => {
-    if (innerWidth <= 810 && root.contains('rightOpen')) closeSides();
-    else right();
-  });
+// Sidebars dock only when there is room. Drawer state is temporary, the user's
+// preferred widths and docked visibility survive rotation and process restarts.
+const root = document.body.classList;
+const clamp = (x, min, max) => Math.max(min, Math.min(x, max));
+const layout = { left: 0, right: 0, height: 0, treeOff: false, rightOff: false, collapsed: false };
+let changed = () => {};
+const edges = () => Math.round(document.querySelector('main').getBoundingClientRect().width);
+function redraw() {
+  const width = edges();
+  const l = layout.left || (width >= 1500 ? 238 : 218),
+    r = layout.right || (width >= 1500 ? 306 : 276);
+  const two = width > 990 && !layout.treeOff && !layout.rightOff;
+  const room = width - 370;
+  const left = clamp(l, 202, Math.min(460, two ? room - 250 : room));
+  const right = clamp(r, 250, Math.min(510, two ? room - left : room));
+  for (const [side, w] of [
+    ['left', left],
+    ['right', right],
+  ]) {
+    document.documentElement.style.setProperty('--' + side, w + 'px');
+    $(side + 'Grip').setAttribute('aria-valuenow', w);
+  }
+  if (layout.height)
+    article.style.setProperty('--height', clamp(layout.height, 90, article.clientHeight - 112) + 'px');
+  root.toggle('treeOff', layout.treeOff);
+  root.toggle('rightOff', layout.rightOff);
+  $('treeBtn').setAttribute('aria-expanded', !!$('tree').offsetWidth);
+  $('rightBtn').setAttribute('aria-expanded', !!$('inspector').offsetWidth);
+}
+export function restoreLayout(data) {
+  if (!data || typeof data !== 'object') return;
+  for (const k of ['left', 'right', 'height'])
+    layout[k] = Number.isFinite(data[k]) ? clamp(data[k], 0, 1600) : 0;
+  for (const k of ['treeOff', 'rightOff', 'collapsed']) layout[k] = data[k] === true;
+  $('config').open = !layout.collapsed;
+  redraw();
+}
+export const getLayout = () => ({ ...layout });
+export function closeSides() {
+  root.remove('treeOpen', 'rightOpen');
+  redraw();
+}
+export function setFocus(on) {
+  if (root.contains('focusMode') === on) return;
+  root.toggle('focusMode', on);
+  $('focus').setAttribute('aria-pressed', on);
+  $('focus').title = on ? '退出专注编辑  Esc' : '专注编辑  F11';
+  $('focus').replaceChildren(icon(on ? 'Minimize2' : 'Scan'));
+  closeSides();
+  if (on) document.querySelector('.cm-content')?.focus();
+}
+function side(tree, open) {
+  setFocus(false);
+  root.remove('treeOpen', 'rightOpen');
+  if (innerWidth <= (tree ? 990 : 810)) {
+    if (open) root.add(tree ? 'treeOpen' : 'rightOpen');
+  } else {
+    const key = tree ? 'treeOff' : 'rightOff';
+    if (layout[key] === open) {
+      layout[key] = !open;
+      changed();
+    }
+  }
+  redraw();
+}
+export const right = () => side(false, true);
+export const showTree = () => side(true, true);
+
+export function initPanels(save) {
+  changed = save;
+  on('treeBtn', () => side(true, !$('tree').offsetWidth));
+  on('rightBtn', () => side(false, !$('inspector').offsetWidth));
   on('chipLink', right);
-  on('hideTree', closeSides);
-  on('hideRight', () => {
-    root.remove('rightOpen');
-    root.add('rightOff');
-  });
+  on('hideTree', () => side(true, false));
+  on('hideRight', () => side(false, false));
   on('shade', closeSides);
+  on('focus', () => setFocus(!root.contains('focusMode')));
+  $('config').ontoggle = () => {
+    if (layout.collapsed === $('config').open) {
+      layout.collapsed = !$('config').open;
+      changed();
+    }
+  };
   on('outputTab', () => {
     panel(false);
     article.classList.remove('big');
@@ -208,21 +283,228 @@ export function initPanels() {
     article.classList.remove('big');
     article.classList.toggle('small');
   });
-  const grip = $('grip');
-  grip.onpointerdown = (e) => {
-    grip.setPointerCapture(e.pointerId);
-    article.classList.remove('small', 'big');
-  };
-  grip.onpointermove = (e) => {
-    if (!grip.hasPointerCapture(e.pointerId)) return;
-    const box = article.getBoundingClientRect();
-    article.style.setProperty(
-      '--height',
-      Math.max(92, Math.min(box.height - 100, box.bottom - e.clientY)) + 'px',
-    );
-  };
+  for (const [key, id, node, low, high] of [
+    ['left', 'leftGrip', 'tree', 202, 460],
+    ['right', 'rightGrip', 'inspector', 250, 510],
+    ['height', 'grip', 'bottom', 92, 1600],
+  ]) {
+    const grip = $(id),
+      sign = key === 'left' ? 1 : -1,
+      vertical = key === 'height';
+    const current = () => (vertical ? $(node).offsetHeight : $(node).offsetWidth);
+    const coord = (e) => (vertical ? e.clientY : e.clientX);
+    const adjust = (size) => {
+      const remaining = vertical
+        ? article.clientHeight - 112
+        : document.querySelector('article').clientWidth + current() - 354;
+      layout[key] = clamp(Math.round(size), low, Math.min(high, remaining));
+      redraw();
+    };
+    let start = 0,
+      size = 0;
+    grip.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      if (vertical) article.classList.remove('small', 'big');
+      root.add('resizing');
+      start = coord(e);
+      size = current();
+    };
+    grip.onpointermove = (e) => {
+      if (grip.hasPointerCapture(e.pointerId)) adjust(size + sign * (coord(e) - start));
+    };
+    grip.onlostpointercapture = () => {
+      root.remove('resizing');
+      changed();
+    };
+    grip.ondblclick = () => {
+      layout[key] = 0;
+      if (vertical) article.style.removeProperty('--height');
+      redraw();
+      changed();
+    };
+    grip.onkeydown = (e) => {
+      const keys = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+      if (!keys.includes(e.key)) return;
+      e.preventDefault();
+      adjust(current() + sign * (e.key === keys[0] ? -12 : 12));
+      changed();
+    };
+  }
   addEventListener('resize', () => {
     if (innerWidth > 990) root.remove('treeOpen');
     if (innerWidth > 810) root.remove('rightOpen');
+    redraw();
   });
+  new ResizeObserver(redraw).observe(document.querySelector('main'));
+  // A drag over a selectable caption must never activate its action on release.
+  let down;
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      down = [e.clientX, e.clientY];
+    },
+    true,
+  );
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!down || !e.detail || Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) return;
+      const s = getSelection();
+      const action = e.target.closest('button,summary,label');
+      if (action && s && !s.isCollapsed && (action.contains(s.anchorNode) || action.contains(s.focusNode))) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+  redraw();
+}
+export const themes = [
+  ['mint', '薄荷白', false, '#f3f6f8', '#087865', '#8243ac'],
+  ['night', '深海青', true, '#17212a', '#76dfc8', '#d0a5ff'],
+  ['blue', '深空蓝', true, '#1e1e1e', '#569cd6', '#ce9178'],
+  ['plum', '暮色紫', true, '#241e35', '#b799ff', '#ff9dba'],
+  ['olive', '橄榄黑', true, '#272822', '#a6e22e', '#f92672'],
+  ['paper', '暖砂白', false, '#fdf6e3', '#277cab', '#c96d32'],
+];
+let activeMenu = null;
+export function dismissMenu(focus = false) {
+  if (!activeMenu) return false;
+  const { menu, trigger } = activeMenu;
+  activeMenu = null;
+  menu.hidden = true;
+  trigger.setAttribute('aria-expanded', 'false');
+  if (focus) trigger.focus();
+  return true;
+}
+export function initMenus(apply) {
+  for (const [id, title, , bg, one, two] of themes) {
+    const b = el('button', 'swatch');
+    const c = el('span', 'colors');
+    c.style.background = bg;
+    c.style.setProperty('--one', one);
+    c.style.setProperty('--two', two);
+    b.dataset.theme = id;
+    b.append(c, el('span', '', title), icon('Check'));
+    b.onclick = () => apply(id);
+    $('themes').append(b);
+  }
+  for (const [name, list] of [
+    ['export', 'exports'],
+    ['theme', 'themes'],
+  ]) {
+    const trigger = $(name),
+      menu = $(list);
+    trigger.onclick = () => {
+      const same = activeMenu?.menu === menu;
+      dismissMenu();
+      if (same) return;
+      closeSides();
+      activeMenu = { menu, trigger };
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      const rect = trigger.getBoundingClientRect(),
+        bounds = $('ide').getBoundingClientRect();
+      const left = clamp(rect.left, bounds.left + 6, bounds.right - menu.offsetWidth - 6);
+      menu.style.left = left + 'px';
+      menu.style.top = rect.bottom + 5 + 'px';
+      menu.style.maxHeight = bounds.bottom - rect.bottom - 12 + 'px';
+      (menu.querySelector('[aria-pressed="true"]') || menu.querySelector('button:enabled'))?.focus({
+        preventScroll: true,
+      });
+    };
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('button')) dismissMenu(true);
+    });
+  }
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.trigger.contains(e.target))
+        dismissMenu();
+    },
+    true,
+  );
+  document.addEventListener('keydown', (e) => {
+    if (!activeMenu) return;
+    if (e.key === 'Tab') {
+      dismissMenu(true);
+      return;
+    }
+    if (!['ArrowUp', 'ArrowDown', 'End', 'Home'].includes(e.key)) return;
+    e.preventDefault();
+    const list = [...activeMenu.menu.querySelectorAll('button:enabled')];
+    const i = list.indexOf(document.activeElement);
+    const index =
+      e.key === 'End'
+        ? list.length - 1
+        : e.key === 'Home'
+          ? 0
+          : (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+    list[index]?.focus();
+  });
+  addEventListener('resize', () => dismissMenu());
+}
+export function selecting(box) {
+  const s = getSelection();
+  return s && !s.isCollapsed && box.contains(s.anchorNode) && box.contains(s.focusNode);
+}
+export function initLogs(serial) {
+  const current = () => ($('output').hidden ? $('serialLog') : $('output'));
+  function all(box) {
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(range);
+  }
+  function remove() {
+    const box = current();
+    if (!selecting(box)) return toast('先拖选要删除的记录，或按 Ctrl+A 全选。');
+    const s = getSelection(),
+      range = s.getRangeAt(0);
+    const targets = [...box.children].filter((n) => range.intersectsNode(n));
+    if (!targets.length) return;
+    s.removeAllRanges();
+    if (box.id === 'serialLog') serial.remove(targets);
+    else targets.forEach((n) => n.remove());
+    box.focus({ preventScroll: true });
+    toast('已移除 ' + targets.length + ' 条记录');
+  }
+  for (const id of ['copyLog', 'deleteLog']) $(id).onpointerdown = (e) => e.preventDefault();
+  on('deleteLog', remove);
+  on('copyLog', async () => {
+    const box = current();
+    if (!box.childNodes.length) return toast('当前面板没有记录');
+    if (!selecting(box)) all(box);
+    const copy = getSelection().toString();
+    try {
+      if (!document.execCommand('copy')) await navigator.clipboard.writeText(copy);
+      toast('已复制');
+    } catch {
+      toast('已选中内容，按 Ctrl+C 复制。');
+    }
+  });
+  // Handle a dragged selection even if the browser focused a clickable diagnostic.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.isComposing || !$('veil').hidden || e.defaultPrevented) return;
+      const box = current();
+      if (!box.offsetHeight || (!box.contains(e.target) && !(e.target === document.body && selecting(box))))
+        return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        all(box);
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        remove();
+      }
+    },
+    true,
+  );
 }

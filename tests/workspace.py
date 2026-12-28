@@ -1,4 +1,4 @@
-"""Offline regression for 2.0.1. Uses Chromium + Playwright, no network or USB."""
+"""Offline regression for 2.1.0. Uses Chromium + Playwright, no network or USB."""
 from playwright.sync_api import sync_playwright
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -16,6 +16,8 @@ def build():
         raise
 def download(selector,name):
     path=d/name
+    p.click('#export')
+    if selector=='#flash':selector='#exportHex'
     with p.expect_download() as event: p.click(selector)
     event.value.save_as(path)
     return path

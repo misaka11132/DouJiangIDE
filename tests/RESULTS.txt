@@ -1,6 +1,6 @@
-DouJiang IDE 2.0.1 / 2026-12-22
+DouJiang IDE 2.1.0 / 2026-12-23
 HarmonyOS API 13 / release clean assembleApp / unsigned HAP + APP
-> hvigor BUILD SUCCESSFUL in 8 s 677 ms 
+> hvigor BUILD SUCCESSFUL in 11 s 354 ms 
 SDK warnings: optional system folder selection capability (runtime guard + ZIP fallback). No signingConfig.
 No physical tablet, CH340, STC boot ROM, or Keil installation attached.
 Negative compiler cases below are expected rejections.
@@ -35,6 +35,10 @@ PASS No false success on disconnect
 PASS No false success on config
 PASS No false success on new-nak
 PASS Opt-in STC89C52RC trigger, correct 12T / 6T detection, normal checks and write
+PASS First install uses manual sync, validates the listener profile before erase
+PASS Non-writing probe detects optional preamble, supports v2.0.1 too
+PASS Listener acknowledgement alone cannot authorize erase or prove ROM sync
+PASS First-write timeout and read-only probe give different guidance and never erase
 PASS No erase for unsupported clock, incorrect soft profile or wrong chip
 PASS Soft cancellation before trigger sends no bytes
 PASS No soft reply offers one manual fallback and times out without erasing
@@ -58,12 +62,14 @@ PASS Transfer speed probe temporarily returns to handshake baud
 PASS Failed speed transition never erases
 PASS CH340 variable rates, 7E2 and two exact bytes
 PASS Unsupported serial configuration is rejected
-TOTAL 52
+TOTAL 56
+PASS fullscreen request, combined safe insets, system color contrast
 PASS native draft, exact Unicode, chunked transfer
 PASS malformed firmware rejected and no hardware access before confirm
 PASS native TX/RX, ISP excluded while serial active, release on hide
 PASS confirmed start and cancellation before erase
 PASS native soft trigger only after explicit confirmation
+PASS first-write confirmation, no trigger, probe-write refused, clean shutdown
 OK 72 → 356 chars 
 OK 72 → 356 chars 
 OK 72 → 356 chars 
@@ -117,6 +123,19 @@ PASS multiple main.c folders with independent drafts, HEX, undo and redo, stale 
 PASS nested header, full workspace ZIP export/reimport, collision-safe names, safe folder removal
 PASS explicit soft reset, unchanged source and external HEX, UART conflict, manual fallback
 PASS add, rename, delete nested files, small-screen tab overflow, reduced motion
+
+Offline editing / new UI / safe area / first write and verification
+PASS quick Tab, function + invocation as a single undo, redo and compile
+PASS local function priority, explicit list, argument, second candidate, snippets and comment guard
+PASS delete selected lines, duplicate and comment toggling
+PASS drag across code and console, range deletion, log copy and keyboard select-all
+PASS six themes, export menu, directory export contains sources only
+PASS dock drag, collapse, restore width and config, F11 focus
+PASS project-local header completion and isolation from other folders and static functions
+PASS overflow tree hit test and close confirmation at end of a 24-folder workspace
+PASS manual installation, clock hint, cancelled/failed/successful flash states, safe probe, later trigger and USB reset
+PASS serial record deletion survives redraw with traffic counts intact
+PASS 17 viewports, dock/drawer transitions and safe areas, serial full height
 
 Original course main.c recompiled in manual mode: byte-identical to v2.0.0 D1.hex.
 OK 688 → 356 chars 

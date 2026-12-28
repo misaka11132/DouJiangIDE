@@ -299,6 +299,107 @@ test('Opt-in STC89C52RC trigger, correct 12T / 6T detection, normal checks and w
     assert.equal(b.option, b.status[19]);
   }
 });
+test('First install uses manual sync, validates the listener profile before erase', async () => {
+  for (const mode of [12, 6]) {
+    const b = new Board(sampleBoard(mode).status),
+      events = [];
+    const task = new Programmer(b, (title, detail) => events.push(title), 0xf002, 2400, 2400, false, '11x12');
+    if (mode === 12) {
+      await task.run(image);
+      assert.ok(b.erased);
+      assert.equal(task.detectedProfile, '11x12');
+      assert.ok(events.at(-1).includes('已写入监听'));
+    } else {
+      await assert.rejects(task.run(image), /时钟不匹配/);
+      assert.equal(b.erased, false);
+      assert.equal(b.commands.length, 0);
+    }
+    assert.match(events[0], /首次写入/);
+    assert.equal(task.acknowledged, false);
+  }
+});
+test('Non-writing probe detects optional preamble, supports v2.0.1 too', async () => {
+  for (const variant of ['split', 'combined', 'legacy']) {
+    const b = sampleBoard(),
+      events = [];
+    const read = b.receive.bind(b);
+    let tick = 0;
+    b.receive = async () => {
+      if (++tick === 1 && variant === 'split') return Uint8Array.of(0xa5);
+      if (tick === 2 && variant === 'split') return Uint8Array.of(0x5a, ...(await read()));
+      if (tick === 1 && variant === 'combined') return Uint8Array.of(0xa5, 0x5a, ...(await read()));
+      return read();
+    };
+    const send = b.send.bind(b);
+    b.send = async (bytes) => {
+      if (bytes.length === 1 && b.pending.length && variant === 'split') return;
+      await send(bytes);
+    };
+    const task = new Programmer(b, (s) => events.push(s), 0xf002, 2400, 2400, true, '', true);
+    await task.run();
+    assert.equal(task.acknowledged, variant !== 'legacy');
+    assert.ok(events.at(-1).includes('未擦写'));
+    assert.equal(b.erased, false);
+    assert.equal(b.blocks.length, 0);
+    assert.equal(task.detectedProfile, '11x12');
+  }
+  const b = sampleBoard();
+  await assert.rejects(
+    new Programmer(b, () => {}, 0xf002, 2400, 2400, true, '', true).run(image),
+    /验证模式禁止/,
+  );
+  assert.equal(b.frames.length, 0);
+});
+test('Listener acknowledgement alone cannot authorize erase or prove ROM sync', async () => {
+  const saved = Date.now;
+  let t = 0;
+  try {
+    Date.now = () => (t += 180);
+    for (const probe of [false, true]) {
+      const events = [],
+        b = sampleBoard();
+      b.receive = async () => Uint8Array.of(0xa5, 0x5a);
+      b.send = async () => {};
+      const task = new Programmer(b, (s) => events.push(s), 0xf002, 2400, 2400, true, '', probe);
+      await assert.rejects(task.run(probe ? undefined : image), /收到监听应答，但未等到 STC/);
+      assert.ok(task.acknowledged);
+      assert.equal(b.erased, false);
+      assert.equal(
+        events.some((s) => s.includes('尚未进入')),
+        !probe,
+      );
+    }
+  } finally {
+    Date.now = saved;
+  }
+});
+test('First-write timeout and read-only probe give different guidance and never erase', async () => {
+  const saved = Date.now;
+  let t = 0;
+  try {
+    Date.now = () => (t += 230);
+    for (const probe of [true, false]) {
+      const events = [],
+        b = new Board();
+      b.send = async () => {};
+      const task = new Programmer(
+        b,
+        (s) => events.push(s),
+        0xf002,
+        2400,
+        2400,
+        probe,
+        probe ? '' : '11x12',
+        probe,
+      );
+      await assert.rejects(task.run(probe ? undefined : image), probe ? /验证未擦写/ : /首次写入超时/);
+      assert.equal(b.erased, false);
+      assert.equal(events.length, 1);
+    }
+  } finally {
+    Date.now = saved;
+  }
+});
 test('No erase for unsupported clock, incorrect soft profile or wrong chip', async () => {
   for (const b of [sampleBoard(6), sampleBoard(12, 16000000), sampleBoard(12, 12000000)]) {
     await assert.rejects(
@@ -343,7 +444,7 @@ test('No soft reply offers one manual fallback and times out without erasing', a
     assert.equal(task.writing, false);
     assert.deepEqual(frames[0], S.SOFT_ISP);
     assert.ok(frames.slice(1).every((a) => a.length === 1 && a[0] === 127));
-    assert.equal(events.filter((e) => e.includes('未收到软复位')).length, 1);
+    assert.equal(events.filter((e) => e.includes('尚未收到 STC')).length, 1);
   } finally {
     Date.now = saved;
   }

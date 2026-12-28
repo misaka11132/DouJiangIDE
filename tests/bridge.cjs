@@ -81,7 +81,38 @@ class Adapter {
     closed++;
   }
 }
-const win = { window: { getLastWindow: async () => ({ setWindowKeepScreenOn: async () => {} }) } };
+const listeners = {};
+let darkInk = '',
+  fullScreen = false;
+const host = {
+  async setWindowKeepScreenOn() {},
+  async setWindowLayoutFullScreen(value) {
+    fullScreen = value;
+  },
+  async setWindowSystemBarProperties(p) {
+    darkInk = p.statusBarContentColor;
+  },
+  on(type, fn) {
+    listeners[type] = fn;
+  },
+  off(type, fn) {
+    if (listeners[type] === fn) delete listeners[type];
+  },
+  getWindowAvoidArea(mode) {
+    return {
+      topRect: { height: mode === 1 ? 60 : 20 },
+      bottomRect: { height: mode === 2 ? 31 : 0 },
+      leftRect: { width: mode === 1 ? 8 : 0 },
+      rightRect: { width: 0 },
+    };
+  },
+};
+const win = {
+  window: {
+    getLastWindow: async () => host,
+    AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_CUTOUT: 1, TYPE_NAVIGATION_INDICATOR: 2 },
+  },
+};
 class WebviewController {
   async runJavaScript(script) {
     // Only the JSON array from the native event crosses into page code.
@@ -118,6 +149,12 @@ async function until(ok) {
   });
   const call = (op, args = {}) => page.handle(JSON.stringify({ op, ...args }));
   await call('ready');
+  await until(() => listeners.avoidAreaChange);
+  assert.equal(fullScreen, true);
+  assert.deepEqual(JSON.parse(events.find((x) => x[0] === 'safeArea')[1]), [60, 0, 31, 8]);
+  await call('palette', { name: 'dark' });
+  assert.equal(darkInk, '#FFFFFF');
+  console.log('PASS fullscreen request, combined safe insets, system color contrast');
   const data = JSON.stringify({ text: '中文'.repeat(20000), special: '" \n </script> $applet' });
   await call('draft', { body: data });
   await call('ready');
@@ -183,6 +220,21 @@ async function until(ok) {
   assert.deepEqual(writes.slice(0, 8), S.SOFT_ISP);
   assert.ok(writes.slice(8).every((x) => x === 127));
   console.log('PASS native soft trigger only after explicit confirmation');
+  writes.length = 0;
+  await call('flash', { ...opt, profile: '11x12', soft: false });
+  assert.match(dialog.message, /首次写入/);
+  dialog.secondaryButton.action();
+  await until(() => writes.length > 0);
+  await call('cancel');
+  await until(() => page.occupied === '');
+  assert.ok(writes.every((byte) => byte === 0x7f));
+  const before = opened;
+  await call('flash', { ...opt, probe: true, soft: true });
+  assert.equal(opened, before);
+  assert.match(events.at(-1)[1], /禁止写入/);
+  page.aboutToDisappear();
+  assert.deepEqual(Object.keys(listeners), []);
+  console.log('PASS first-write confirmation, no trigger, probe-write refused, clean shutdown');
 })().catch((e) => {
   console.error(e);
   process.exitCode = 1;

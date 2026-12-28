@@ -27,6 +27,8 @@ def start(p):
     p.wait_for_selector('.cm-content')
     wait(p,"document.querySelector('#output').textContent.includes('SDCC')")
 def download(p,selector,path):
+    p.click('#export')
+    if selector=='#flash':selector='#exportHex'
     with p.expect_download() as d:p.click(selector)
     d.value.save_as(path)
 def edit(p,s):
@@ -126,7 +128,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('#flash')
     wait(p,"!document.querySelector('#flash').disabled")
     q=p.evaluate("sent.filter(x=>x.op==='flash').at(-1)")
-    assert q['soft'] and q['profile']=='11x12' and q['boot']==2400 and 'D54A495350A639C3' in q['body']
+    assert not q['soft'] and q['profile']=='11x12' and q['boot']==2400 and 'D54A495350A639C3' in q['body']
     p.select_option('#soft','')
     assert p.is_disabled('#burn')
     p.click('#openFolder')

@@ -1,3 +1,7 @@
+DouJiang IDE 2.0.0 / 2026-12-21
+Offline verification. No actual tablet or USB attached.
+
+Node / mocked hardware and compiler
 PASS Keil HEX with BOM / CRLF and sparse data
 PASS 8 KiB boundary, extended addresses, start records
 PASS Reject bad_checksum
@@ -33,4 +37,56 @@ PASS No reply cannot reach erase
 PASS Simulated full file picker to CH340 to MCU session
 PASS Interleaved return frames retained
 PASS Corrupt boot status cannot trigger flash writes
-TOTAL 35
+PASS Selected chip STC89C52RC accepts its own last code byte and echoes the ID
+PASS Selected chip STC89C51RC accepts its own last code byte and echoes the ID
+PASS Selected chip STC89C51RD+ accepts its own last code byte and echoes the ID
+PASS Selected chip STC89C52RD+ accepts its own last code byte and echoes the ID
+PASS Selected chip STC89C54RD+ accepts its own last code byte and echoes the ID
+PASS Selected chip STC89C58RD+ accepts its own last code byte and echoes the ID
+PASS Mismatch between two supported chips stops before handshake or erase
+PASS A masked 32K file cannot be sent to an 8K target
+PASS Transfer speed probe temporarily returns to handshake baud
+PASS Failed speed transition never erases
+PASS CH340 variable rates, 7E2 and two exact bytes
+PASS Unsupported serial configuration is rejected
+TOTAL 47
+PASS native draft, exact Unicode, chunked transfer
+PASS malformed firmware rejected and no hardware access before confirm
+PASS native TX/RX, ISP excluded while serial active, release on hide
+PASS confirmed start and cancellation before erase
+OK 72 → 356 chars 
+OK 72 → 356 chars 
+OK 72 → 356 chars 
+OK 110 → 624 chars 
+OK 87 → 384 chars 
+OK 3 → 378 chars 
+OK 101 → 388 chars 
+OK 97 → 714 chars 
+OK 48 → 356 chars 
+Rejected main.c:2: error: 无效的位地址 P2^8 
+Rejected sdcc失败 main.c:3: syntax error: token -> ';' ; column 23
+Rejected sdcc失败 main.c:3: error 20: Undefined identifier 'miss'
+Rejected sdcpp失败 main.c:1:21: fatal error: missing.h: No such file or directory compilation terminated.
+Rejected sdld失败  ?ASlink-Warning-Undefined Global '_missing' referenced by module 'unit0'
+PASS compiler checks
+PASS raw serial, HEX rejection, UTF-8, GBK and line endings
+
+Chromium 131 (offline) / course ZIP / simulated bridge
+PASS ZIP / Keil target / GBK
+PASS F7 offline, D1 HEX 356
+PASS project export
+PASS edit, invalidate, recompile and restore draft
+PASS bad symbol and jump to source
+PASS exported ZIP recompiled to same HEX
+PASS responsive layout (8 widths)
+PASS mocked serial transport and ISP exclusion
+PASS mock native flash payload and chip-change guard
+PASS no uncaught script errors or external requests
+
+uCsim s51, actual rebuilt course output, 3000 instructions
+0xa0 fe .
+CPU state= OK PC= 0x000064 frequency= 11059200 HZ
+Inst= 3000 Fetch= 5746 Read= 4 Write= 260
+
+HarmonyOS API 13 / release assembleApp, unsigned HAP + APP / BUILD SUCCESSFUL
+No installed-device or Keil 4 validation performed.

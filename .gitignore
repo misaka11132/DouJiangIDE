@@ -1,0 +1,9 @@
+.hvigor/
+.idea/
+*.p12
+*.cer
+*.p7b
+local.properties
+oh_modules/
+node_modules/
+build/

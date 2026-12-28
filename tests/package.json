@@ -1,0 +1,6 @@
+{
+  "name": "douisp-tests",
+  "private": true,
+  "scripts": { "test": "node run.cjs" },
+  "devDependencies": { "typescript": "5.6.3" }
+}

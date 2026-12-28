@@ -1,0 +1,36 @@
+PASS Keil HEX with BOM / CRLF and sparse data
+PASS 8 KiB boundary, extended addresses, start records
+PASS Reject bad_checksum
+PASS Reject extra
+PASS Reject invalid_length
+PASS Reject empty
+PASS Reject missing_eof
+PASS Reject missing_entry
+PASS Reject conflicting
+PASS Reject overrun
+PASS Reject high_address
+PASS Reject malformed
+PASS Reject invalid_kind
+PASS Reject blank
+PASS Reject over_limit
+PASS Recorded legacy status, power-up noise, fragmented USB
+PASS Real 7.2.5C trace has F051, do not alias to F002
+PASS Legacy and modern command framing agrees with recorded packets
+PASS Corrupt frame and invalid length rejected
+PASS Read-only check sends no erasing or writing commands
+PASS F002 6.6C full 8192-byte transfer with 64 block checksums
+PASS Synthetic F002 wide-checksum variant, preserves options
+PASS Other chip and unreliable handshake stop before erase
+PASS User cancels before erase
+PASS No false success on sum
+PASS No false success on disconnect
+PASS No false success on config
+PASS No false success on new-nak
+PASS USB endpoints, authorization, setup and cleanup
+PASS Failed USB initialization closes pipe
+PASS No device, duplicate USB bridges and denied permission
+PASS No reply cannot reach erase
+PASS Simulated full file picker to CH340 to MCU session
+PASS Interleaved return frames retained
+PASS Corrupt boot status cannot trigger flash writes
+TOTAL 35

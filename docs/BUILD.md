@@ -4,7 +4,7 @@
 
 DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
 
-本次在 Linux 的 HarmonyOS 命令行环境中验证，目标 API 13，兼容 API 12，SDK 为 5.0.1.106 Beta3。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。
+本次在 Linux 的 HarmonyOS 命令行环境中验证，目标 API 13，兼容 API 12，SDK 为 5.0.1.106 Beta3。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
 
 ~~~sh
 node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p buildMode=release clean assembleApp --no-daemon
@@ -36,9 +36,10 @@ build.sh 只选 mcs51，按 wasm32 修正配置头中的 long 宽度，关闭宿
 
 ## 回归测试
 
-Node 测试使用 TypeScript 5.6.3。UI 测试额外使用 Python Playwright 与本机 Chromium，浏览器上下文设为离线。未设置 TEST_BROWSER 时使用 Playwright 的默认 Chromium。默认使用测试时临时创建的小工程。也可把自己的 Keil 点灯 ZIP 路径作为 ui.py 的第一个参数。
+Node 测试使用 TypeScript 5.6.3。先安装 web 和 tests 两组依赖，串口测试也会加载 web 下的模块。此次用 Node.js 24 和 Python 3.12 复测。UI 测试额外使用 Python Playwright 与本机 Chromium，浏览器上下文设为离线。未设置 TEST_BROWSER 时使用 Playwright 的默认 Chromium。默认使用测试时临时创建的小工程。也可把自己的 Keil 点灯 ZIP 路径作为 ui.py 的第一个参数。
 
 ~~~sh
+npm --prefix web ci
 npm --prefix tests ci
 npm --prefix tests test
 python3 tests/ui.py
@@ -63,6 +64,17 @@ python3 tests/softisp.py soft.hex
 - softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器可以检查新应答字节与寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
 测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
+
+## 核对版本和仓库
+
+用 Python 3 标准库即可检查版本号、资源标识和 SDCC 源码包。Windows 可以将 `python3` 换成 `py -3`。带 `--history` 时需在完整克隆中运行，Git 会逐个读出历史标签并比对归档。普通源码导出包没有 `.git`，可以省略此选项。
+
+~~~sh
+python3 scripts/check_repo.py
+python3 scripts/check_repo.py --history
+~~~
+
+需要核对本机构建产物时，把一个或多个 HAP、APP 文件路径附在命令末尾。脚本会比对包名、两个版本字段、内置网页及许可文件。签名与真机安装另行检查。
 
 SDK 可能提示文件夹选择能力未覆盖全部设备。应用在运行时检查相应系统能力。若设备没有此能力或不能读取所选目录，使用 ZIP 导入。未配置签名时构建仅产生未签名包。
 

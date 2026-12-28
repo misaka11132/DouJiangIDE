@@ -274,10 +274,11 @@ function projectXML(p, cap) {
     '</Files></Group></Groups></Target></Targets></Project>'
   );
 }
-export function archive(p, cap, hex) {
+export function archive(p, cap, hex, sourceOnly = false) {
   const files = {};
   for (const [name, text] of Object.entries(p.files))
     files[name] = encode(text.replace(/\n/g, '\r\n'), p.gbk);
+  if (sourceOnly) return zipSync(files, { level: 6 });
   files[p.name + '.uvproj'] = utf(projectXML(p, cap));
   if (hex) files['main.hex'] = utf(hex);
   return zipSync(files, { level: 6 });

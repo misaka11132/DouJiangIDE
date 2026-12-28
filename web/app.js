@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { gunzipSync, strFromU8 } from 'fflate';
 import {
-  initIcons, restoreLayout, getLayout, initMenus, dismissMenu, themes, initLogs, setFocus, showTree,
+  initIcons,
+  restoreLayout,
+  getLayout,
+  initMenus,
+  dismissMenu,
+  themes,
+  initLogs,
+  setFocus,
+  showTree,
   initPanels,
   $,
   text,
@@ -60,7 +68,10 @@ let autoSave,
   workerURL,
   loadingNative = false;
 let font = 16,
-  palette = 'mint', installed = false, detected = '', transfer = null,
+  palette = 'mint',
+  installed = false,
+  detected = '',
+  transfer = null,
   draftParts = '';
 const root = document.documentElement,
   article = document.querySelector('article');
@@ -103,7 +114,8 @@ function save(show = false) {
       tabs,
       folded: [...folded],
       font,
-      palette,layout:getLayout(),
+      palette,
+      layout: getLayout(),
     });
     if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
     if (native) {
@@ -133,11 +145,12 @@ function persist(show = false) {
   save(show);
 }
 function prefs() {
-  const dark = themes.find(t=>t[0]===palette)?.[2] || false;
+  const dark = themes.find((t) => t[0] === palette)?.[2] || false;
   root.classList.toggle('dark', dark);
-  root.dataset.palette=palette;
-  for(const b of $('themes').querySelectorAll('button')) b.setAttribute('aria-pressed',b.dataset.theme===palette);
-  if(native)post('palette',{name:dark?'dark':'light'});
+  root.dataset.palette = palette;
+  for (const b of $('themes').querySelectorAll('button'))
+    b.setAttribute('aria-pressed', b.dataset.theme === palette);
+  if (native) post('palette', { name: dark ? 'dark' : 'light' });
   root.style.setProperty('--code', font + 'px');
   text('size', font);
   editor.resize();
@@ -153,7 +166,7 @@ function recover(content) {
       ({ project, folders, tabs, folded } = w);
       first = w.active;
       font = Math.min(24, Math.max(12, +state.font || 16));
-      palette = themes.some(t=>t[0]===state.palette)?state.palette:state.night?'night':'mint';
+      palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
       restoreLayout(state.layout);
     } catch {
       toast('草稿无法读取，请导入备份。');
@@ -397,10 +410,10 @@ function exportSource() {
     toastError(e);
   }
 }
-function exportArchive(sourceOnly=false) {
+function exportArchive(sourceOnly = false) {
   try {
     write(
-      project.name.replace(/[^\w\u3400-\u9fff .-]/g, '_') + (sourceOnly?'-src.zip':'.zip'),
+      project.name.replace(/[^\w\u3400-\u9fff .-]/g, '_') + (sourceOnly ? '-src.zip' : '.zip'),
       archive(project, chip().capacity, firmware?.manual ? '' : firmware?.hex, sourceOnly),
     );
   } catch (e) {
@@ -534,20 +547,30 @@ function modeUI() {
   const soft = project.soft || '';
   $('entryMode').hidden = project.chip !== 0xf002;
   $('soft').value = soft;
-  $('useClock').hidden=!native||!detected||detected===soft;
-  if(detected)text('useClock','采用检测值 · '+$('soft').querySelector('option[value="'+detected+'"]').text.split('·')[1]);
-  $('entryStep').value=installed?'ready':'first';
+  $('useClock').hidden = !native || !detected || detected === soft;
+  if (detected)
+    text(
+      'useClock',
+      '采用检测值 · ' +
+        $('soft')
+          .querySelector('option[value="' + detected + '"]')
+          .text.split('·')[1],
+    );
+  $('entryStep').value = installed ? 'ready' : 'first';
   $('detect').hidden = !native || (installed && !!soft);
   $('stepLine').hidden = !soft || !native;
   $('testSoft').hidden = !soft || !native || !installed;
   $('softHelp').hidden = !soft;
   if (!soft) return;
-  $('boot').value='2400';
-  const advice=firmware?.manual?'外部 HEX 保持原样。写入普通固件后需重新安装监听。':
-    !native?'仅编译时加入监听。烧录请用鸿蒙版。':
-    installed?'使用板上监听进入 ISP。可先验证，不擦写。':
-    '首次须写入含监听的固件。点烧录，等提示后只开关一次单片机电源，保持 USB 连接。';
-  text('softHelp',advice);
+  $('boot').value = '2400';
+  const advice = firmware?.manual
+    ? '外部 HEX 保持原样。写入普通固件后需重新安装监听。'
+    : !native
+      ? '仅编译时加入监听。烧录请用鸿蒙版。'
+      : installed
+        ? '使用板上监听进入 ISP。可先验证，不擦写。'
+        : '首次须写入含监听的固件。点烧录，等提示后只开关一次单片机电源，保持 USB 连接。';
+  text('softHelp', advice);
 }
 function paintFirmware() {
   modeUI();
@@ -597,10 +620,15 @@ function update() {
   $('build').disabled = isp || (!active && !buildTask);
   $('saveSource').disabled = !active;
   $('find').disabled = $('search').disabled = !active || isp;
-  $('flash').hidden=!native;
-  $('entryStep').disabled=$('useClock').disabled=isp||!!buildTask;
-  $('testSoft').disabled=isp||busy||!!buildTask;
-  text('exportNote', (project.gbk?'GBK':'UTF-8')+' · '+(firmware?.manual?'外部 HEX 单独导出':firmware?'Keil 工程附当前 HEX':'编译成功后可导出 HEX'));
+  $('flash').hidden = !native;
+  $('entryStep').disabled = $('useClock').disabled = isp || !!buildTask;
+  $('testSoft').disabled = isp || busy || !!buildTask;
+  text(
+    'exportNote',
+    (project.gbk ? 'GBK' : 'UTF-8') +
+      ' · ' +
+      (firmware?.manual ? '外部 HEX 单独导出' : firmware ? 'Keil 工程附当前 HEX' : '编译成功后可导出 HEX'),
+  );
   $('build').title = buildTask ? '停止编译' : '编译当前目录  F7';
   text('compileLabel', buildTask ? '停止' : '编译');
   $('source').inert = isp;
@@ -609,8 +637,8 @@ function update() {
   $('exportHex').disabled = !firmware;
   $('burn').disabled = isp || busy || !firmware || !!buildTask;
   $('flash').disabled = !!buildTask || isp || (native && busy) || (!active && !firmware);
-  text('flashLabel','烧录');
-  $('focus').disabled=isp;
+  text('flashLabel', '烧录');
+  $('focus').disabled = isp;
   $('burn').hidden = !native;
   $('detect').hidden = !native || (installed && !!project.soft);
   uart?.update();
@@ -729,7 +757,7 @@ function stage(label, detail, n = 0, error = false) {
   $('cancel').hidden = !isp || n < 1 || n >= 12;
   if (isp || error) $('ispStatus').scrollIntoView({ block: 'nearest' });
 }
-function program(write, probe=false) {
+function program(write, probe = false) {
   if (!native) return;
   if (isp || buildTask || reading || uart.busy()) return toast('请先关闭串口并等待当前操作完成。');
   if (write && (!firmware || firmware.rev !== rev)) {
@@ -737,13 +765,19 @@ function program(write, probe=false) {
     return;
   }
   right();
-  const data = { chip: project.chip, probe, soft: !!project.soft && (probe || installed), boot: +$('boot').value, rate: +$('rate').value };
+  const data = {
+    chip: project.chip,
+    probe,
+    soft: !!project.soft && (probe || installed),
+    boot: +$('boot').value,
+    rate: +$('rate').value,
+  };
   if (write) {
     data.profile = firmware.manual ? '' : project.soft || '';
     data.body = firmware.hex;
     data.name = firmware.manual ? firmware.name : project.name + ' / ' + firmware.name;
   }
-  transfer={write,probe,profile:data.profile||''};
+  transfer = { write, probe, profile: data.profile || '' };
   isp = post(write ? 'flash' : 'detect', data);
   if (isp) {
     stage(write ? '等待确认' : '准备连接', write ? '确认后开始烧录。' : '等待 USB 授权。');
@@ -776,19 +810,21 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       saved();
       break;
     case 'safeArea': {
-      const edges=JSON.parse(a);
-      for(const [i,side] of ['top','right','bottom','left'].entries())
-        root.style.setProperty('--inset-'+side,Math.ceil(edges[i]/(devicePixelRatio||1))+'px');
+      const edges = JSON.parse(a);
+      for (const [i, side] of ['top', 'right', 'bottom', 'left'].entries())
+        root.style.setProperty('--inset-' + side, Math.ceil(edges[i] / (devicePixelRatio || 1)) + 'px');
       break;
     }
     case 'target':
-      detected=['11x12','11x6','12x12','12x6'].includes(a)?a:'';
-      if(transfer?.probe && b==='ack')installed=true;
+      detected = ['11x12', '11x6', '12x12', '12x6'].includes(a) ? a : '';
+      if (transfer?.probe && b === 'ack') installed = true;
       modeUI();
       break;
     case 'usb':
-      if(!isp && !a.includes('已接入') && (installed||detected)){
-        installed=false;detected='';modeUI();
+      if (!isp && !a.includes('已接入') && (installed || detected)) {
+        installed = false;
+        detected = '';
+        modeUI();
       }
       text('usb', a);
       if (!isp && ['等待连接', '串口已接入'].includes($('stage').textContent))
@@ -799,13 +835,14 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     case 'progress':
       stage(a, b, +n);
-      if(transfer?.write && (+n===12 || +n===100)){
-        installed=+n===100 && !!transfer.profile;modeUI();
+      if (transfer?.write && (+n === 12 || +n === 100)) {
+        installed = +n === 100 && !!transfer.profile;
+        modeUI();
       }
-      if (+n === 100 || (+n>0 && +n<=12)) log(a + '  ·  ' + b, +n === 100 ? 'ok' : '');
+      if (+n === 100 || (+n > 0 && +n <= 12)) log(a + '  ·  ' + b, +n === 100 ? 'ok' : '');
       break;
     case 'idle':
-      transfer=null;
+      transfer = null;
       isp = false;
       $('cancel').hidden = true;
       if ($('stage').textContent === '等待确认') stage('已取消', '未擦写。');
@@ -829,7 +866,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
     case 'error': {
       if (['isp', 'flash', 'detect'].includes(b)) {
         isp = false;
-        transfer=null;
+        transfer = null;
         stage('操作中止', a, 0, true);
         update();
       }
@@ -856,20 +893,35 @@ options(
 options('boot', BOOT_RATES, 2400);
 options('rate', ISP_RATES, 2400);
 uart = initSerial(post, () => isp, update);
-initPanels(()=>{if(started)schedule()});
+initPanels(() => {
+  if (started) schedule();
+});
 initLogs(uart);
-initMenus(id=>{palette=id;prefs();schedule()});
-$('entryStep').onchange=()=>{
-  installed=$('entryStep').value==='ready';
+initMenus((id) => {
+  palette = id;
+  prefs();
+  schedule();
+});
+$('entryStep').onchange = () => {
+  installed = $('entryStep').value === 'ready';
   modeUI();
 };
-on('testSoft',()=>program(false,true));
-on('useClock',()=>{if(detected){$('soft').value=detected;$('soft').onchange()}});
-$('editor').addEventListener('wheel',e=>{
-  if(!e.ctrlKey||!e.deltaY)return;
-  e.preventDefault();
-  $(e.deltaY<0?'bigger':'smaller').click();
-},{passive:false});
+on('testSoft', () => program(false, true));
+on('useClock', () => {
+  if (detected) {
+    $('soft').value = detected;
+    $('soft').onchange();
+  }
+});
+$('editor').addEventListener(
+  'wheel',
+  (e) => {
+    if (!e.ctrlKey || !e.deltaY) return;
+    e.preventDefault();
+    $(e.deltaY < 0 ? 'bigger' : 'smaller').click();
+  },
+  { passive: false },
+);
 
 $('chip').onchange = () => {
   project.chip = +$('chip').value;
@@ -935,7 +987,7 @@ on('saveAll', () => {
   }
 });
 on('build', () => compile());
-on('flash',()=>program(true));
+on('flash', () => program(true));
 on('burn', () => program(true));
 on('detect', () => program(false));
 on('cancel', () => post('cancel'));
@@ -945,8 +997,8 @@ on('pickHex', () => openFiles(true));
 on('save', () => persist(true));
 on('exportHex', exportHex);
 on('saveSource', exportSource);
-on('saveZip', ()=>exportArchive());
-on('saveDir',()=>exportArchive(true));
+on('saveZip', () => exportArchive());
+on('saveDir', () => exportArchive(true));
 on('add', () => newFile());
 on('newTab', () => newFile());
 on('newProject', newProject);
@@ -988,8 +1040,10 @@ document.addEventListener(
     const k = e.key.toLowerCase(),
       ctrl = e.ctrlKey || e.metaKey;
     if (k === 'f11' && !isp) {
-      e.preventDefault(); dismissMenu(); $('focus').click();
-    } else if(k==='escape' && dismissMenu(true)){
+      e.preventDefault();
+      dismissMenu();
+      $('focus').click();
+    } else if (k === 'escape' && dismissMenu(true)) {
       e.preventDefault();
     } else if (k === 'f7') {
       dismissMenu();
@@ -1008,7 +1062,7 @@ document.addEventListener(
       e.preventDefault();
       editor.search();
     } else if (k === 'escape') {
-      if(!document.querySelector('.cm-tooltip-autocomplete,.cm-search'))setFocus(false);
+      if (!document.querySelector('.cm-tooltip-autocomplete,.cm-search')) setFocus(false);
       closeSides();
     }
   },

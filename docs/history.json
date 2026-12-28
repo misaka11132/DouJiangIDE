@@ -1,0 +1,90 @@
+[
+  {
+    "tag": "archive/isp-initial",
+    "commit": "1d429542d8265c4609765748d5f788f655195772",
+    "sources": [
+      {
+        "file": "DouISP-A2-1.0.1-DevEco.zip",
+        "sha256": "c922704eb9a07f286c2c6570f08f4f1e3f41c4b019a813294b39d736b867d198"
+      },
+      {
+        "file": "DouISP.zip",
+        "sha256": "ec27751e49b7194b3a26f73c3bcbe68afe6401364304006bd4189e76c76f0a9b"
+      }
+    ],
+    "files": 27,
+    "tree_sha256": "4105f5f470d08d6f57d88d79bc6b532b735fe8347ab709c3d4fdc5b0fbcd9dd5"
+  },
+  {
+    "tag": "archive/isp-store",
+    "commit": "0ef10b8ff5067cdf4f7ff2aee280887b4d135973",
+    "sources": [
+      {
+        "file": "StoreDraft-original.zip",
+        "sha256": "f9c4036785b3e4e64552a3420c7bd344b491cbdfd4ad0f3cf129d1474ab9e83b"
+      }
+    ],
+    "files": 30,
+    "tree_sha256": "4f47c3da14affa60d8c74cbf70ce7ed0b889173d6ff968d61513e10fc517bb84"
+  },
+  {
+    "tag": "archive/isp-renamed",
+    "commit": "bee66930b135b1cd5838d2cf907d7be2822ec960",
+    "sources": [
+      {
+        "file": "DouISP-StoreKit.zip",
+        "sha256": "dc5b0d05acfc5fec90d112d081e62114923f516e92a7eb464007938f9b537419"
+      }
+    ],
+    "files": 30,
+    "tree_sha256": "52efe8bdbce48da59053e7ab4d191c370e4de350aacb986e5cc01ef160be006d"
+  },
+  {
+    "tag": "demo",
+    "commit": "45367eadb47636b70593054574591f85f5a2eaa3",
+    "sources": [
+      {
+        "file": "DJISP.zip",
+        "sha256": "fc8653bc4dc81e33323f5c4b672920ccb268e323553891897b08bf538390986a"
+      }
+    ],
+    "files": 30,
+    "tree_sha256": "a229386f9d19d446780bdb4c44d01a82de599c535d33f056544f6702a13cc7ce"
+  },
+  {
+    "tag": "archive/ide-2.0.0",
+    "commit": "05274bd026e1d76987a0910253eea0b86ef1214d",
+    "sources": [
+      {
+        "file": "DouIDE.zip",
+        "sha256": "0919f4658318db7bf0d98e5685372d8d39083cd9353121add7033ec13582334c"
+      }
+    ],
+    "files": 107,
+    "tree_sha256": "b493026c65a04aafa12a9c8d7dfbfbffd8726f80b9335ba375ddccc9155f3925"
+  },
+  {
+    "tag": "archive/ide-2.0.1",
+    "commit": "c9c5e65a5c9e19b05c9042e58c3b3ce9b4749232",
+    "sources": [
+      {
+        "file": "DouIDE-2.0.1.zip",
+        "sha256": "804e3c5bcd43e28ed5359f6d7faf2f3eca701ba4fad5adbabe8da3b456e2123f"
+      }
+    ],
+    "files": 111,
+    "tree_sha256": "3fda321700abf7d26823f14bc8663f72b1accf2d9e934d0b8ecd243b6afd2780"
+  },
+  {
+    "tag": "archive/ide-2.1.0",
+    "commit": "8746e9b292409940221ebf06b7ab0bf84be94425",
+    "sources": [
+      {
+        "file": "DouIDE-2.1.0.zip",
+        "sha256": "fc2cb28325927de672ad5d266e4e00045dcc7fb7aa3e6f288b70695c8b3f2a7c"
+      }
+    ],
+    "files": 113,
+    "tree_sha256": "7ed7588ce4378a55fbf2b7b583d09ba64848189ff27664eb39c3702795e4bfc3"
+  }
+]

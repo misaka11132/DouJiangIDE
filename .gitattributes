@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.png binary
+*.lib binary
+*.xz binary
+*.deb binary
+*.sh text eol=lf
+toolchain/bin/*.js -text -diff linguist-generated=true
+toolchain/source/** -text
+entry/src/main/resources/rawfile/index.html -diff linguist-generated=true
+entry/src/main/resources/rawfile/THIRD_PARTY.txt -diff linguist-generated=true

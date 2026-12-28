@@ -1,11 +1,24 @@
-DouJiang IDE 2.1.0 / 2026-12-23
-HarmonyOS API 13 / release clean assembleApp / unsigned HAP + APP
-> hvigor BUILD SUCCESSFUL in 11 s 354 ms 
-SDK warnings: optional system folder selection capability (runtime guard + ZIP fallback). No signingConfig.
-No physical tablet, CH340, STC boot ROM, or Keil installation attached.
-Negative compiler cases below are expected rejections.
+豆浆IDE 1.0.0  |  20101  |  2026-12-28
 
-Node: protocol / simulated USB and picker / page bridge / compiler / serial
+本次在 Linux 上复测，构建与检查未使用用户签名。
+HarmonyOS SDK 5.0.1.106 Beta3，目标 API 13，兼容 API 12。
+项目级 clean assembleApp 成功。未签名 HAP 与 APP 内的版本、包名、网页和第三方声明已核对。
+SDK 提示部分设备缺少目录选择能力，工程有运行时能力检测和 ZIP 导入提示。
+离线界面用 Chromium 131 测试。串口与设备使用模拟对象，固件另用 uCsim s51 验证。
+未在真机上安装，未实测 CH340、STC 引导程序和 Keil 4 回导。编译错误负例预期被拒绝。
+
+存档复测
+  archive/isp-initial  TOTAL 35  ISP  OK
+  archive/isp-store  TOTAL 35  ISP  OK
+  archive/isp-renamed  TOTAL 35  ISP  OK
+  demo  TOTAL 35  ISP  OK
+  archive/ide-2.0.0  TOTAL 47  protocol cases + bridge/compiler/serial  OK
+  archive/ide-2.0.1  TOTAL 52  protocol cases + bridge/compiler/serial  OK
+  archive/ide-2.1.0  TOTAL 56  protocol cases + bridge/compiler/serial  OK
+
+手动模式的点灯固件与旧版 D1.hex 字节一致。
+
+Node · 协议、USB 模拟、桥接、编译与串口
 PASS Keil HEX with BOM / CRLF and sparse data
 PASS 8 KiB boundary, extended addresses, start records
 PASS Reject bad_checksum
@@ -70,28 +83,38 @@ PASS native TX/RX, ISP excluded while serial active, release on hide
 PASS confirmed start and cancellation before erase
 PASS native soft trigger only after explicit confirmation
 PASS first-write confirmation, no trigger, probe-write refused, clean shutdown
-OK 72 → 356 chars 
-OK 72 → 356 chars 
-OK 72 → 356 chars 
-OK 110 → 624 chars 
-OK 87 → 384 chars 
-OK 3 → 378 chars 
-OK 101 → 388 chars 
-OK 97 → 714 chars 
-OK 48 → 356 chars 
-Rejected main.c:2: error: 无效的位地址 P2^8 
+OK 72 → 356 chars
+OK 72 → 356 chars
+OK 72 → 356 chars
+OK 110 → 624 chars
+OK 87 → 384 chars
+OK 3 → 378 chars
+OK 101 → 388 chars
+OK 97 → 714 chars
+OK 48 → 356 chars
+Rejected main.c:2: error: 无效的位地址 P2^8
 Rejected sdcc失败 main.c:3: syntax error: token -> ';' ; column 23
 Rejected sdcc失败 main.c:3: error 20: Undefined identifier 'miss'
 Rejected sdcpp失败 main.c:1:21: fatal error: missing.h: No such file or directory compilation terminated.
 Rejected sdld失败  ?ASlink-Warning-Undefined Global '_missing' referenced by module 'unit0'
 PASS compiler checks
-OK 2 → 356 chars 
-Rejected 工程文件名无效 
-Rejected 同名头文件，请在 #include 中指定相对路径 led.h 
+OK 2 → 356 chars
+Rejected 工程文件名无效
+Rejected 同名头文件，请在 #include 中指定相对路径 led.h
 PASS nested C includes and opt-in soft ISP, four profiles, conflict checks, no injection by default
 PASS raw serial, HEX rejection, UTF-8, GBK and line endings
 
-Chromium offline / course ZIP / mock native bridge
+8052 模拟 · 监听固件
+PASS 8052 UART ordinary serial data P2=FE, ISP_CONTR=00
+PASS 8052 UART short trigger P2=FE, ISP_CONTR=00
+PASS 8052 UART one wrong byte P2=FE, ISP_CONTR=00
+PASS 8052 UART complete trigger P2=FE, ISP_CONTR=60
+PASS 8052 UART restart after noise P2=FE, ISP_CONTR=60
+
+离线关于窗口
+PASS offline About label 豆浆IDE 1.0.0 · C51
+
+课程工程 · GBK / Keil ZIP
 PASS ZIP / Keil target / GBK
 PASS F7 offline, D1 HEX 356
 PASS project export
@@ -104,7 +127,7 @@ PASS mock native flash payload and chip-change guard
 PASS native simulated soft trigger, folder scan, separate src and inc, non-main.c entry
 PASS no uncaught script errors or external requests
 
-Chromium offline / generated sample / mock native bridge
+离线编辑器 · 内置测试工程
 PASS ZIP / Keil target / GBK
 PASS F7 offline, D1 HEX 356
 PASS project export
@@ -117,14 +140,14 @@ PASS mock native flash payload and chip-change guard
 PASS native simulated soft trigger, folder scan, separate src and inc, non-main.c entry
 PASS no uncaught script errors or external requests
 
-Chromium offline / workspace / opt-in reset
+多目录、草稿迁移与旧 HEX 保护
 PASS migrated v2 draft, close inactive + last, restore empty view, reopen edited file
 PASS multiple main.c folders with independent drafts, HEX, undo and redo, stale firmware blocked
 PASS nested header, full workspace ZIP export/reimport, collision-safe names, safe folder removal
 PASS explicit soft reset, unchanged source and external HEX, UART conflict, manual fallback
 PASS add, rename, delete nested files, small-screen tab overflow, reduced motion
 
-Offline editing / new UI / safe area / first write and verification
+编辑、补全、布局与软复位流程
 PASS quick Tab, function + invocation as a single undo, redo and compile
 PASS local function priority, explicit list, argument, second candidate, snippets and comment guard
 PASS delete selected lines, duplicate and comment toggling
@@ -136,31 +159,3 @@ PASS overflow tree hit test and close confirmation at end of a 24-folder workspa
 PASS manual installation, clock hint, cancelled/failed/successful flash states, safe probe, later trigger and USB reset
 PASS serial record deletion survives redraw with traffic counts intact
 PASS 17 viewports, dock/drawer transitions and safe areas, serial full height
-
-Original course main.c recompiled in manual mode: byte-identical to v2.0.0 D1.hex.
-OK 688 → 356 chars 
-OK 688 → 356 chars 
-OK 688 → 356 chars 
-OK 110 → 624 chars 
-OK 87 → 384 chars 
-OK 3 → 378 chars 
-OK 101 → 388 chars 
-OK 97 → 714 chars 
-OK 48 → 356 chars 
-Rejected main.c:2: error: 无效的位地址 P2^8 
-Rejected sdcc失败 main.c:3: syntax error: token -> ';' ; column 23
-Rejected sdcc失败 main.c:3: error 20: Undefined identifier 'miss'
-Rejected sdcpp失败 main.c:1:21: fatal error: missing.h: No such file or directory compilation terminated.
-Rejected sdld失败  ?ASlink-Warning-Undefined Global '_missing' referenced by module 'unit0'
-PASS compiler checks
-OK 2 → 356 chars 
-Rejected 工程文件名无效 
-Rejected 同名头文件，请在 #include 中指定相对路径 led.h 
-PASS nested C includes and opt-in soft ISP, four profiles, conflict checks, no injection by default
-
-uCsim s51 / 8052, 11.0592 MHz 12T / emitted firmware, UART and SFR writes only
-PASS 8052 UART ordinary serial data P2=FE, ISP_CONTR=00
-PASS 8052 UART short trigger P2=FE, ISP_CONTR=00
-PASS 8052 UART one wrong byte P2=FE, ISP_CONTR=00
-PASS 8052 UART complete trigger P2=FE, ISP_CONTR=60
-PASS 8052 UART restart after noise P2=FE, ISP_CONTR=60

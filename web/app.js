@@ -73,7 +73,7 @@ import { startEditor } from './editor.js';
 import { parseDiagnostic } from './diagnostics.js';
 import { renderMarkdown } from './markdown.js';
 import { initSerial } from './serial.js';
-import { CHIPS, BOOT_RATES, ISP_RATES, getChip } from '../entry/src/main/ets/isp/Stc.ts';
+import { CHIPS, BOOT_RATES, ISP_RATES, getChip, supportsKeyReset, resolveEntryMode } from '../entry/src/main/ets/isp/Stc.ts';
 import { parseHex } from '../entry/src/main/ets/isp/Hex.ts';
 initIcons();
 let project = fresh(),
@@ -116,11 +116,15 @@ let autoSave,
 let font = 16,
   palette = 'mint',
   installed = false,
+  coldConfirmed = false,
+  coldSessionOk = false,
   detected = '',
   transfer = null,
   draftParts = '';
 const SOFT_PROFILES = ['11x12', '11x6', '12x12', '12x6'];
+const ALLOWED_ISP_MODES = ['smart', 'cold', 'soft', 'manual'];
 let ispPrefs = { chip: 0xf002, boot: 2400, rate: 2400, soft: '' };
+let ispExt = { mode: 'smart', autoRate: true, devices: {} };
 function normalizeIspPrefs(raw, fallback) {
   const chipId = CHIPS.some((c) => c.id === +raw?.chip)
     ? +raw.chip
@@ -132,6 +136,52 @@ function normalizeIspPrefs(raw, fallback) {
   const candidate = typeof raw?.soft === 'string' ? raw.soft : fallback?.soft || '';
   const soft = chipId === 0xf002 && SOFT_PROFILES.includes(candidate) ? candidate : '';
   return { chip: chipId, boot, rate, soft };
+}
+function chipKey(id) {
+  return '0x' + (+id).toString(16).toUpperCase();
+}
+function normalizeIspExt(raw, legacyIsp) {
+  const mode = ALLOWED_ISP_MODES.includes(raw?.mode) ? raw.mode : 'smart';
+  // Preserve explicit fixed rates when migrating drafts created before autoRate existed.
+  const autoRate = typeof raw?.autoRate === 'boolean'
+    ? raw.autoRate
+    : !(legacyIsp && ISP_RATES.includes(+legacyIsp.rate));
+  const devices = {};
+  if (raw?.devices && typeof raw.devices === 'object') {
+    for (const [k, v] of Object.entries(raw.devices)) {
+      if (!v || typeof v !== 'object' || !/^0x[0-9A-F]{4}$/.test(k)) continue;
+      const boot = BOOT_RATES.includes(+v.boot) ? +v.boot : 2400;
+      const rate = ISP_RATES.includes(+v.rate) ? +v.rate : 2400;
+      const hz = Number.isFinite(+v.hz) && +v.hz >= 1000000 && +v.hz <= 41000000 ? Math.round(+v.hz) : 0;
+      const clockMode = v.clockMode === '6T' || v.clockMode === '12T' ? v.clockMode : '';
+      const profile = SOFT_PROFILES.includes(v.profile) ? v.profile : '';
+      const version = typeof v.version === 'string' ? v.version.slice(0, 16) : '';
+      const entryMode = v.entryMode === 'cold' || v.entryMode === 'soft' || v.entryMode === 'manual' ? v.entryMode : 'manual';
+      devices[k] = {
+        boot,
+        rate,
+        hz,
+        clockMode,
+        profile,
+        version,
+        entryMode,
+        coldOk: v.coldOk === true,
+        updatedAt: Number.isFinite(+v.updatedAt) ? +v.updatedAt : 0,
+      };
+    }
+  }
+  return { mode, autoRate, devices };
+}
+function currentMemo() {
+  return ispExt.devices[chipKey(project.chip)] || null;
+}
+function effectiveEntryMode() {
+  const mode = ALLOWED_ISP_MODES.includes(ispExt.mode) ? ispExt.mode : 'smart';
+  const useSoft = (mode === 'soft' || mode === 'smart') && !!project.soft;
+  const coldVerified = mode === 'cold'
+    ? coldConfirmed || coldSessionOk
+    : coldSessionOk;
+  return { mode, useSoft, coldVerified };
 }
 const root = document.documentElement,
   article = document.querySelector('article');
@@ -574,6 +624,7 @@ function save(show = false) {
       palette,
       layout: getLayout(),
       isp: ispPrefs,
+      ispExt,
       views: editor.snapshot(),
     };
     let rec = recentWorkspaces.slice(0, 6);
@@ -638,6 +689,7 @@ function recover(content) {
       font = Math.min(24, Math.max(12, +state.font || 16));
       palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
       ispPrefs = normalizeIspPrefs(state.isp, project);
+      ispExt = normalizeIspExt(state.ispExt, state.isp);
       unsaved = new Set(
         (Array.isArray(state.unsaved) ? state.unsaved : []).filter((k) => locate(folders, k)),
       );
@@ -646,9 +698,13 @@ function recover(content) {
       restoreLayout(state.layout);
     } catch {
       ispPrefs = normalizeIspPrefs(null, project);
+      ispExt = normalizeIspExt(null, null);
       toast('草稿无法读取，请导入备份。');
     }
-  else ispPrefs = normalizeIspPrefs(null, project);
+  else {
+    ispPrefs = normalizeIspPrefs(null, project);
+    ispExt = normalizeIspExt(null, null);
+  }
   prefs();
   applyFolder(project);
   if (first) selectFile(first, project, true);
@@ -723,7 +779,8 @@ function applyFolder(p, filePath = p.active) {
   const cfg = activeConfig();
   $('chip').value = String(p.chip);
   $('boot').value = p.soft ? '2400' : String(ispPrefs.boot);
-  $('rate').value = String(ispPrefs.rate);
+  $('rate').value = ispExt.autoRate ? '0' : String(ispPrefs.rate);
+  $('ispMode').value = ispExt.mode;
   $('language').value = cfg.compat ? '1' : '0';
   $('encoding').value = cfg.gbk ? '1' : '0';
   text('codec', cfg.gbk ? 'GBK' : 'UTF-8');
@@ -1716,8 +1773,32 @@ for (const id of ['picker', 'folderPicker', 'workspacePicker'])
 // The compile option describes the new image. The trigger describes the
 // running image. Never infer a running listener from a saved project or HEX.
 function modeUI() {
+  const mode = ALLOWED_ISP_MODES.includes(ispExt.mode) ? ispExt.mode : 'smart';
   const soft = project.soft || '';
-  $('entryMode').hidden = project.chip !== 0xf002;
+  const keyOk = supportsKeyReset(project.chip);
+  const keyOpt = $('ispMode').querySelector('option[value="key"]');
+  if (keyOpt) {
+    keyOpt.disabled = !keyOk;
+    keyOpt.text = keyOk ? '按键复位' : '按键复位（当前型号不支持）';
+  }
+  $('ispMode').value = mode;
+  $('coldConfirmLine').hidden = mode !== 'cold';
+  $('coldConfirm').checked = coldConfirmed || coldSessionOk;
+  const memo = currentMemo();
+  if (memo) {
+    const parts = [];
+    if (memo.hz) parts.push((memo.hz / 1000000).toFixed(4).replace(/\.?0+$/, '') + ' MHz');
+    if (memo.clockMode) parts.push(memo.clockMode);
+    if (memo.rate) parts.push('稳定 ' + memo.rate + ' bps');
+    if (memo.version) parts.push(memo.version);
+    if (memo.coldOk) parts.push('曾验证冷启动');
+    text('deviceMemoText', '已记忆：' + parts.join(' · '));
+    $('deviceMemo').hidden = false;
+  } else {
+    $('deviceMemo').hidden = true;
+  }
+  const showEntry = project.chip === 0xf002 && (mode === 'soft' || mode === 'smart');
+  $('entryMode').hidden = !showEntry;
   $('soft').value = soft;
   $('useClock').hidden = !native || !detected || detected === soft;
   if (detected)
@@ -1729,13 +1810,28 @@ function modeUI() {
           .text.split('·')[1],
     );
   $('entryStep').value = installed ? 'ready' : 'first';
-  $('detect').hidden = !native || (installed && !!soft);
-  $('stepLine').hidden = !soft || !native;
-  $('testSoft').hidden = !soft || !native || !installed;
-  $('softHelp').hidden = !soft;
-  $('boot').value = soft ? '2400' : String(ispPrefs.boot);
-  $('rate').value = String(ispPrefs.rate);
-  if (!soft) return;
+  $('detect').hidden = !native || (installed && !!soft && mode !== 'cold' && mode !== 'manual');
+  $('stepLine').hidden = !showEntry || !soft || !native;
+  $('testSoft').hidden = !showEntry || !soft || !native || !installed;
+  $('softHelp').hidden = !showEntry || !soft;
+  $('boot').value = soft && (mode === 'soft' || mode === 'smart') ? '2400' : String(ispPrefs.boot);
+  $('rate').value = ispExt.autoRate ? '0' : String(ispPrefs.rate);
+  let modeHelp = '';
+  if (mode === 'smart') {
+    if (soft && installed) modeHelp = '智能：检测到软复位已就绪，将发送串口软复位。';
+    else if (coldSessionOk) modeHelp = '智能：当前连接已验证 DTR/RTS 冷启动，将自动重启进入 ISP。';
+    else modeHelp = '智能：未知电路不盲动控制线，安全等待手动重新上电（支持选软复位或冷启动）。';
+  } else if (mode === 'cold') {
+    modeHelp = coldSessionOk
+      ? '当前连接已验证 DTR/RTS 冷启动（支持首次写入与外部 HEX）。'
+      : '仅限具备 DTR/RTS 断电电路的板卡；请先勾选确认并建议先点「只检测芯片」。';
+  } else if (mode === 'soft') {
+    modeHelp = project.chip === 0xf002 ? '通过固件串口监听进入 ISP，占用串口与定时器 2。' : '软复位监听仅支持 STC89C52RC。';
+  } else {
+    modeHelp = '高级手动模式：不操作 DTR/RTS 控制线，按提示开关电源一次。';
+  }
+  text('ispModeHelp', modeHelp);
+  if (!showEntry || !soft) return;
   const advice = firmware?.manual
     ? '外部 HEX 保持原样。写入普通固件后需重新安装监听。'
     : !native
@@ -1751,10 +1847,11 @@ function paintFirmware() {
     im = firmware?.image,
     bytes = im?.length || 0;
   text('fwName', firmware?.name || '等待编译');
+  const injectSoft = (ispExt.mode === 'soft' || ispExt.mode === 'smart') && !!project.soft;
   text(
     'fwInfo',
     im
-      ? (firmware.manual ? '外部文件' : (firmware.scopeKey || activeScopeKey()) + (project.soft ? ' · 含软复位' : '')) +
+      ? (firmware.manual ? '外部文件' : (firmware.scopeKey || activeScopeKey()) + (injectSoft ? ' · 含软复位' : '')) +
           ' · ' +
           im.used +
           ' B 有效数据'
@@ -1776,6 +1873,9 @@ function update() {
     'chip',
     'boot',
     'rate',
+    'ispMode',
+    'coldConfirm',
+    'clearMemo',
     'language',
     'open',
     'pickHex',
@@ -1790,7 +1890,7 @@ function update() {
     'add',
   ])
     $(id).disabled = isp || !!buildTask;
-  $('boot').disabled = isp || !!buildTask || !!project.soft;
+  $('boot').disabled = isp || !!buildTask || (!!project.soft && (ispExt.mode === 'soft' || ispExt.mode === 'smart'));
   $('files').inert = isp;
   $('build').classList.toggle('compiling', !!buildTask);
   const hasC = active && Object.keys(scopeFiles(project, activeScope)).some((f) => /\.c$/i.test(f));
@@ -1818,7 +1918,7 @@ function update() {
   text('flashLabel', '烧录');
   $('focus').disabled = isp;
   $('burn').hidden = !native;
-  $('detect').hidden = !native || (installed && !!project.soft);
+  $('detect').hidden = !native || (installed && !!project.soft && (ispExt.mode === 'soft' || ispExt.mode === 'smart'));
   uart?.update();
 }
 function diag(s, owner = project, ownerScope = activeScope, record = false) {
@@ -1946,7 +2046,7 @@ function compile(thenFlash = false) {
     worker.postMessage({
       files,
       chip: owner.chip,
-      soft: owner.soft || '',
+      soft: ispExt.mode === 'cold' || ispExt.mode === 'manual' ? '' : owner.soft || '',
       compat: cfg.compat,
       capacity: chip().capacity,
     });
@@ -1973,19 +2073,39 @@ function program(write, probe = false) {
     return;
   }
   right();
+  const { mode, useSoft, coldVerified } = effectiveEntryMode();
+  if (!probe && mode === 'cold' && !coldVerified) {
+    toast('请先勾选「已确认兼容 DTR/RTS 断电电路」，未知设备不会自动操作控制线。');
+    stage('等待电路确认', '未知设备不会盲动 DTR/RTS 控制线。确认后可先点「只检测芯片」无擦写验证。', 0, true);
+    return;
+  }
+  const memo = currentMemo();
+  const autoRate = ispExt.autoRate === true;
+  const preferredRate = autoRate ? (memo?.rate && ISP_RATES.includes(memo.rate) ? memo.rate : 115200) : +$('rate').value;
+  const sendSoft = probe ? !!project.soft : (useSoft && installed);
+  let resolved = 'manual';
+  try {
+    resolved = resolveEntryMode(mode, project.chip, sendSoft, coldVerified, probe);
+  } catch (e) {
+    return toastError(e);
+  }
   const data = {
     chip: project.chip,
     probe,
-    soft: !!project.soft && (probe || installed),
+    soft: resolved === 'soft',
+    entryMode: mode,
+    coldVerified,
+    autoRate,
+    pulseMs: 150,
     boot: +$('boot').value,
-    rate: +$('rate').value,
+    rate: preferredRate,
   };
   if (write) {
-    data.profile = firmware.manual ? '' : project.soft || '';
+    data.profile = firmware.manual || mode === 'cold' || mode === 'manual' ? '' : project.soft || '';
     data.body = firmware.hex;
     data.name = firmware.manual ? firmware.name : activeScopeKey() + ' / ' + firmware.name;
   }
-  transfer = { write, probe, profile: data.profile || '' };
+  transfer = { write, probe, profile: data.profile || '', entryMode: resolved };
   isp = post(write ? 'flash' : 'detect', data);
   if (isp) {
     stage(write ? '等待确认' : '准备连接', write ? '确认后开始烧录。' : '等待 USB 授权。');
@@ -2028,10 +2148,39 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       if (transfer?.probe && b === 'ack') installed = true;
       modeUI();
       break;
+    case 'targetInfo':
+      try {
+        const info = JSON.parse(a);
+        if (info && info.verified === true && info.id) {
+          const key = chipKey(info.id);
+          const prev = ispExt.devices[key] || {};
+          ispExt.devices[key] = {
+            boot: BOOT_RATES.includes(+info.boot) ? +info.boot : prev.boot || 2400,
+            rate: ISP_RATES.includes(+info.rate) ? +info.rate : prev.rate || 2400,
+            hz: Number.isFinite(+info.hz) ? Math.round(+info.hz) : prev.hz || 0,
+            clockMode: info.clockMode === '6T' || info.clockMode === '12T' ? info.clockMode : prev.clockMode || '',
+            profile: SOFT_PROFILES.includes(info.profile) ? info.profile : prev.profile || '',
+            version: typeof info.version === 'string' ? info.version.slice(0, 16) : prev.version || '',
+            entryMode: info.entryMode === 'cold' || info.entryMode === 'soft' || info.entryMode === 'manual' ? info.entryMode : prev.entryMode || 'manual',
+            coldOk: info.coldOk === true || (info.entryMode !== 'cold' && prev.coldOk === true),
+            updatedAt: Date.now(),
+          };
+          if (info.entryMode === 'cold' && info.coldOk === true) coldSessionOk = true;
+          const fb = info.fallbackCount ? ' · 降速 ' + info.fallbackCount + ' 次' : '';
+          log('已记住设备参数  ' + (info.name || key) + ' · ' + (info.rate || 2400) + ' bps' + (info.clockMode ? ' · ' + info.clockMode : '') + fb, 'ok');
+          schedule();
+          modeUI();
+        }
+      } catch {
+        /* ignore malformed native metadata */
+      }
+      break;
     case 'usb':
-      if (!isp && !a.includes('已接入') && (installed || detected)) {
+      if (!isp && !a.includes('已接入') && (installed || detected || coldConfirmed || coldSessionOk)) {
         installed = false;
         detected = '';
+        coldConfirmed = false;
+        coldSessionOk = false;
         modeUI();
       }
       text('usb', a);
@@ -2106,7 +2255,7 @@ options(
   0xf002,
 );
 options('boot', BOOT_RATES, 2400);
-options('rate', ISP_RATES, 2400);
+options('rate', [[0, '自动协商'], ...ISP_RATES.map((r) => [r, String(r)])], 0);
 uart = initSerial(post, () => isp, update);
 initPanels(() => {
   if (started) schedule();
@@ -2157,10 +2306,42 @@ $('boot').onchange = () => {
 };
 $('rate').onchange = () => {
   const next = +$('rate').value;
+  if (next === 0) {
+    ispExt.autoRate = true;
+    schedule();
+    return;
+  }
   if (!ISP_RATES.includes(next)) return;
+  ispExt.autoRate = false;
   ispPrefs.rate = next;
   schedule();
 };
+$('ispMode').onchange = () => {
+  const next = $('ispMode').value;
+  if (!ALLOWED_ISP_MODES.includes(next)) {
+    $('ispMode').value = ispExt.mode;
+    return toast('当前芯片型号不支持该复位方式。');
+  }
+  const prev = ispExt.mode;
+  ispExt.mode = next;
+  const softScopeChanged = !!project.soft && !firmware?.manual &&
+    ((prev === 'soft' || prev === 'smart') !== (next === 'soft' || next === 'smart'));
+  if (softScopeChanged) changed();
+  else schedule();
+  modeUI();
+  update();
+};
+$('coldConfirm').onchange = () => {
+  coldConfirmed = $('coldConfirm').checked;
+  modeUI();
+};
+on('clearMemo', () => {
+  delete ispExt.devices[chipKey(project.chip)];
+  coldSessionOk = false;
+  schedule();
+  modeUI();
+  toast('已清除该型号的通信参数记忆');
+});
 $('encoding').onchange = () => {
   const gbk = !!+$('encoding').value;
   setProjectConfig(project, activeScope, { gbk });

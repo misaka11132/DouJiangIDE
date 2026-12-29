@@ -2554,6 +2554,62 @@ header button[aria-expanded='true']:not(.icon) {
   border-left: 2px solid var(--bright);
   padding-left: 8px;
 }
+#ispModeWrap {
+  display: grid;
+  gap: 6px;
+}
+#ispModeHelp {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.checkRow {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.checkRow input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+}
+#deviceMemo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  background: var(--base);
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+}
+#deviceMemo[hidden] {
+  display: none;
+}
+#deviceMemoText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.linkBtn {
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--teal);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.linkBtn:hover {
+  text-decoration: underline;
+}
 #tree,
 #inspector {
   overscroll-behavior: contain;

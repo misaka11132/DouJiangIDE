@@ -146,6 +146,18 @@
         <div class="device"><i data-i="Usb"></i><div><b id="usb">CH340</b><span id="usbNote">自动识别串口</span></div><span class="signal"></span></div>
         <label>芯片型号<select id="chip"></select></label>
         <div class="rates"><label>握手波特率<select id="boot"></select></label><label>下载波特率<select id="rate"></select></label></div>
+        <div id="ispModeWrap">
+          <label>烧录方式<select id="ispMode">
+            <option value="smart">智能推荐（默认）</option>
+            <option value="cold">硬件自动冷启动（DTR/RTS）</option>
+            <option value="soft">软复位监听</option>
+            <option value="key" disabled>按键复位（当前型号不支持）</option>
+            <option value="manual">高级 · 手动重新上电</option>
+          </select></label>
+          <label id="coldConfirmLine" class="checkRow" hidden><input id="coldConfirm" type="checkbox"><span>已确认兼容 DTR/RTS 断电电路</span></label>
+          <p id="ispModeHelp"></p>
+        </div>
+        <div id="deviceMemo" hidden><span id="deviceMemoText"></span><button type="button" id="clearMemo" class="linkBtn">清除</button></div>
         <div id="entryMode">
           <label>进入 ISP<select id="soft">
             <option value="">手动重新上电</option>

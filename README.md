@@ -75,9 +75,9 @@ git worktree add --detach ../DouISP-demo demo
 
 应用内置 SDCC 4.2.0 的 MCS-51 后端、sdcpp、sdas8051、sdld 与 small 模型运行库。由 WebAssembly 在本机运行，编译源文件无需联网。每次构建使用独立 Worker 和临时文件系统。超时或失败时清除当前可烧录结果。
 
-默认的「C51 兼容模式」处理常见的 reg51.h、reg52.h、sbit、sfr、sfr16、bit、code、data、idata、xdata、pdata、interrupt、using、reentrant、_nop_、_crol_、_cror_ 等写法。引脚定义宜写在一行，如 sbit LED1 = P2^0;。普通异或运算保持原义。在「SDCC 原生 C」模式下可直接使用 SDCC 语法。
+默认的「C51 兼容模式」在预处理后按词法转换，不改写用户保存或导出的源文件并保持 `#line` 行号精确映射。支持 `reg51.h`、`reg52.h`、`intrins.h`（`_nop_`、`_crol_`、`_cror_`、`_irol_`、`_iror_`、`_lrol_`、`_lror_`、`_testbit_`）、`absacc.h`（`CBYTE`/`CWORD`/`DBYTE`/`DWORD`/`PBYTE`/`PWORD`/`XBYTE`/`XWORD` 及 `*VAR`/`*ARRAY`）、单行/多行及逗号并列 `sbit`/`sfr`/`sfr16`、`bit`、`code`/`data`/`idata`/`xdata`/`pdata`、`interrupt`/`using`、`reentrant` 以及 `_at_` 绝对地址定位（按存储区校验地址范围）。注释、字符串、宏展开与普通异或运算保持原义；链接器与汇编器报错中的内部模块名 `unitN` 会还原为原源文件名。在「SDCC 原生 C」模式下可直接使用 SDCC 语法。
 
-这是一套独立工具。未打包 Keil 编译器、厂商头文件或专有库。C51 方言兼容有限，尤其是 bdata、内联汇编、特殊存储模型、启动代码、精确延时和专有库。编译通过也要在硬件上核对时序。若教师要求 Keil C51 编译结果，请以授课环境复编为准。
+这是一套独立工具。未打包 Keil 编译器、厂商头文件或专有库。不支持 `bdata` 位寻址区、非 `small` 存储模型（`compact`/`large` 及 `#pragma compact/large`）、`#pragma asm/endasm/src` 内联汇编、`far`、`alien`、`sfr32`、`bit`/`extern`/逗号并列 `_at_`、`_push_`/`_pop_`、自定义启动代码、精确软件延时和 Keil 专有库；遇到不支持写法或将 C51/SDCC 关键字用作变量、参数、成员名时，编译器会保留英文与真实文件行号并给出中文提示。编译通过也要在硬件上核对时序。若教师要求 Keil C51 编译结果，请以授课环境复编为准。
 
 ## 芯片与串口
 

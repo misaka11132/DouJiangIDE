@@ -15,7 +15,7 @@ import {
   loadDraft,
   saveDraft,
 } from '../isp/Documents';
-import { Programmer, getChip, waitMs } from '../isp/Stc';
+import { Programmer, EntryMode, ENTRY_MODES, resolveEntryMode, getChip, waitMs } from '../isp/Stc';
 import { parseHex, HexImage } from '../isp/Hex';
 
 class Request {
@@ -28,6 +28,10 @@ class Request {
   soft: boolean = false;
   probe: boolean = false;
   profile: string = '';
+  entryMode: string = '';
+  coldVerified: boolean = false;
+  autoRate: boolean = false;
+  pulseMs: number = 150;
   bits: number = 8;
   parity: string = 'N';
   stop: number = 1;
@@ -261,17 +265,33 @@ struct Index {
       }
       if (this.occupied !== '') throw new Error('串口正在使用，请先关闭串口。');
       if (op === 'connect') { await this.serial(req); return; }
+      if (op === 'detect' || op === 'flash') {
+        const rawMode = (req.entryMode || 'smart') as EntryMode;
+        if (!ENTRY_MODES.includes(rawMode)) throw new Error('无效的烧录进入模式。');
+        if (rawMode === 'key') {
+          throw new Error('当前芯片型号无已验证的按键复位进 ISP 依据，未操作控制线。请使用冷启动、软复位或手动重新上电。');
+        }
+      }
       if (op === 'detect') { await this.program(req); return; }
       if (op === 'flash') {
         if (req.probe === true) throw new Error('验证模式禁止写入。');
         const chip = getChip(req.chip);
         const image = parseHex(req.body, chip.capacity);
+        const rawMode = (req.entryMode || 'smart') as EntryMode;
+        const resolved = resolveEntryMode(rawMode, req.chip, req.soft === true, req.coldVerified === true, false);
+        const modeNote = resolved === 'cold'
+          ? '\n将发送 DTR/RTS 硬件冷启动脉冲（仅限兼容断电电路）。'
+          : resolved === 'soft'
+            ? '\n将向当前串口发送软复位指令。'
+            : req.profile
+              ? '\n首次写入监听固件。请等界面提示后，再开关一次单片机电源。'
+              : '\n请等界面提示后手动重新上电一次。';
+        const rateNote = req.autoRate === true ? ' · 自动协商速率' : (' · ' + req.rate + ' bps');
         this.pending = true;
         this.getUIContext().showAlertDialog({
           title: '确认覆盖原程序？',
           message: chip.name + '  ·  ' + req.name.slice(0, 80) + '  ·  ' + image.used +
-            ' 字节' + (req.soft === true ? '\n将向当前串口发送软复位指令。' :
-              req.profile ? '\n首次写入监听固件。请等界面提示后，再开关一次单片机电源。' : '') +
+            ' 字节' + rateNote + modeNote +
             '\n请确认程序适用并已备份。芯片设置可能导致 EEPROM 随擦除丢失。开始后请保持前台和供电。',
           primaryButton: { value: '取消', action: () => { this.dismiss(); } },
           secondaryButton: { value: '确认烧录', fontColor: '#B23E2B', action: () => {
@@ -306,12 +326,20 @@ struct Index {
         await win.setWindowKeepScreenOn(true);
       } catch (_) {}
       if (token !== this.session || !this.foreground) throw new Error('已取消，未擦写。');
+      const rawMode = (req.entryMode || 'smart') as EntryMode;
+      if (!ENTRY_MODES.includes(rawMode)) throw new Error('无效的烧录进入模式。');
       const task = new Programmer(port, (label: string, detail: string, value: number) => {
         this.emit('progress', label, detail, value);
-      }, req.chip, req.boot, req.rate, req.soft === true, req.profile || '', req.probe === true);
+      }, req.chip, req.boot, req.rate, req.soft === true, req.profile || '', req.probe === true, {
+        entryMode: rawMode,
+        coldVerified: req.coldVerified === true,
+        autoRate: req.autoRate === true,
+        pulseMs: req.pulseMs || 150,
+      });
       this.task = task;
       await task.run(image);
       this.emit('target', task.detectedProfile, task.acknowledged ? 'ack' : '');
+      this.emit('targetInfo', JSON.stringify(task.result()));
     } catch (err) {
       const detail = (err as Error).message || '检查 USB 连接及供电。';
       this.emit('error', detail + (this.task?.writing ?

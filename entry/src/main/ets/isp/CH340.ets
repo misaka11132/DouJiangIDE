@@ -23,6 +23,7 @@ export class CH340 implements Link {
   private output: usbManager.USBEndpoint;
   private claimed: boolean = false;
   private closed: boolean = false;
+  private linesTouched: boolean = false;
   private lastCheck: number = 0;
 
   private constructor(dev: usbManager.USBDevice, iface: usbManager.USBInterface,
@@ -120,6 +121,35 @@ export class CH340 implements Link {
 
   async evenParity(): Promise<void> {
     await this.control(0x9a, 0x2518, 0xdb);
+  }
+
+  // CH340 modem control (request 0xA4): bit 5 = DTR# (active-low), bit 6 = RTS# (active-low).
+  // Calling this on an unknown board is gated by the caller; never invoke blindly.
+  private async setModemLines(dtrLow: boolean, rtsLow: boolean): Promise<void> {
+    if (this.closed) throw new Error('串口已关闭。');
+    const mask = (dtrLow ? 0x20 : 0) | (rtsLow ? 0x40 : 0);
+    if (mask !== 0) this.linesTouched = true;
+    const wValue = (~mask) & 0xffff;
+    await this.control(0xa4, wValue, 0);
+  }
+
+  async safeLines(): Promise<void> {
+    if (this.closed || !this.linesTouched) return;
+    await this.control(0xa4, 0xffff, 0);
+    this.linesTouched = false;
+  }
+
+  // High-side power-cut pulse for compatible DTR#/RTS# circuits:
+  // DTR#=HIGH + RTS#=LOW opens the power switch, restoring DTR#=HIGH + RTS#=HIGH powers the MCU back on.
+  async coldStart(pulseMs: number = 150): Promise<void> {
+    if (this.closed) throw new Error('串口已关闭。');
+    const hold = Math.max(100, Math.min(600, Math.round(pulseMs)));
+    try {
+      await this.setModemLines(false, true);
+      await waitMs(hold);
+    } finally {
+      await this.safeLines().catch(() => {});
+    }
   }
 
   async send(bytes: Uint8Array): Promise<void> {

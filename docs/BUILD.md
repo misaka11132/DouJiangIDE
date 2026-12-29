@@ -10,6 +10,15 @@ DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包
 node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p buildMode=release clean assembleApp --no-daemon
 ~~~
 
+也可直接调用仓库内可复用的无签名 HAP 构建脚本（默认自动探测 `$HOME/.local/opt/` 下的隔离 JDK 与 `command-line-tools`，将产物输出至仓库外 `../doujiangide-hap-out` 并自动执行 `scripts/check_repo.py` 校验）：
+
+~~~sh
+./scripts/build_hap.sh --check
+./scripts/build_hap.sh --cli /path/to/commandline-tools --release
+~~~
+
+官方 `Command Line Tools`（`>= 26.0.0` 推荐 JDK 21，`< 26.0.0` 推荐 JDK 17）须在浏览器登录华为开发者帐号后从 `https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos` 下载并核对页面完整性校验值；官方指引见 `https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-command-line-building-app/`。
+
 ## 前端与工具链
 
 更新版本时同步调整 `AppScope/app.json5` 的 `versionName` 与核实后的递增 `versionCode`、两级 `oh-package.json5`、`web/package.json`、`web/package-lock.json` 和 `THIRD_PARTY.txt`。`web/build.mjs` 在打包时自动读取 `AppScope/app.json5` 的 `versionName` 并注入 `web/app.js` 关于窗口；调整版本或前端代码后须重新执行 `npm --prefix web run build` 并提交 `rawfile/` 产物。上架与发布核对见 [发布说明](RELEASE.md)。

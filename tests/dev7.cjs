@@ -429,6 +429,17 @@ test('native Index bridge rejects key mode, shows DTR/RTS confirm, and emits tar
   assert.ok(keyErr);
   assert.match(keyErr[1], /按键复位/);
 
+  await call('detect', { ...opt, entryMode: 'cold', coldVerified: false });
+  assert.equal(opened, 0);
+  assert.equal(coldCalls, 0);
+  assert.match(events.at(-1)[1], /DTR\/RTS/);
+
+  await call('flash', { ...opt, entryMode: 'cold', coldVerified: false });
+  assert.equal(dialog, undefined);
+  assert.equal(opened, 0);
+  assert.equal(coldCalls, 0);
+  assert.match(events.at(-1)[1], /DTR\/RTS/);
+
   await call('flash', { ...opt, entryMode: 'cold', coldVerified: true, autoRate: true });
   assert.match(dialog.message, /DTR\/RTS/);
   assert.match(dialog.message, /自动协商/);

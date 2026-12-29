@@ -271,6 +271,9 @@ struct Index {
         if (rawMode === 'key') {
           throw new Error('当前芯片型号无已验证的按键复位进 ISP 依据，未操作控制线。请使用冷启动、软复位或手动重新上电。');
         }
+        if (rawMode === 'cold' && req.coldVerified !== true) {
+          throw new Error('未确认兼容 DTR/RTS 断电电路，已阻止操作控制线。');
+        }
       }
       if (op === 'detect') { await this.program(req); return; }
       if (op === 'flash') {

@@ -161,10 +161,13 @@ class WebviewController {
     events.push(JSON.parse(script.slice(script.indexOf('...') + 3, -1)));
   }
 }
+const deviceInfo = { deviceType: 'phone' };
+globalThis.canIUse = () => true;
 const { Index } = load(
   'pages/Index.ets',
   {
     '@kit.ArkUI': win,
+    '@kit.BasicServicesKit': { deviceInfo },
     '@kit.ArkWeb': { webview: { WebviewController } },
     '@kit.ArkTS': helpers,
     '../isp/CH340': { CH340: Adapter, usbLabel: () => 'CH340 已接入' },
@@ -203,6 +206,14 @@ async function until(ok) {
   assert.deepEqual(JSON.parse(events.find((x) => x[0] === 'safeArea')[1]), [60, 0, 31, 8]);
   await call('palette', { name: 'dark' });
   assert.equal(darkInk, '#FFFFFF');
+  deviceInfo.deviceType = '2in1';
+  await call('palette', { name: 'light' });
+  assert.equal(darkInk, '#FFFFFF');
+  deviceInfo.deviceType = 'phone';
+  globalThis.canIUse = () => false;
+  await call('palette', { name: 'light' });
+  assert.equal(darkInk, '#FFFFFF');
+  globalThis.canIUse = () => true;
   console.log('PASS fullscreen request, combined safe insets, system color contrast');
   const data = JSON.stringify({ text: '中文'.repeat(20000), special: '" \n </script> $applet' });
   await call('draft', { body: data });
@@ -355,6 +366,17 @@ async function until(ok) {
     '../isp/Documents': { queueIncomingUris: (list) => queuedBatches.push(list) },
   });
   const ability = new abilityMod.default();
+  const logged = [];
+  const originalError = console.error;
+  try {
+    console.error = msg => logged.push(msg);
+    ability.onWindowStageCreate({ loadContent() { throw Error('sync failure'); } });
+    ability.onWindowStageCreate({ loadContent: async () => { throw Error('async failure'); } });
+    await Promise.resolve();
+    assert.equal(logged.length, 2);
+    assert.match(logged[0], /sync failure/);
+    assert.match(logged[1], /async failure/);
+  } finally { console.error = originalError; }
   ability.onCreate({}, {});
   ability.onCreate({ uri: '', parameters: { 'ability.params.stream': '', 'ohos.aafwk.param.stream': null } }, {});
   ability.onCreate({ parameters: { 'ability.params.stream': 42, 'ohos.aafwk.param.stream': { bad: true } } }, {});

@@ -434,8 +434,11 @@ test('native Index bridge rejects key mode, shows DTR/RTS confirm, and emits tar
   class WebviewController {
     async runJavaScript(script) { events.push(JSON.parse(script.slice(script.indexOf('...') + 3, -1))); }
   }
+  const deviceInfo = { deviceType: 'phone' };
+  globalThis.canIUse = () => true;
   const { Index } = load('pages/Index.ets', {
     '@kit.ArkUI': { window: { getLastWindow: async () => host, AvoidAreaType: { TYPE_SYSTEM: 0, TYPE_CUTOUT: 1, TYPE_NAVIGATION_INDICATOR: 2 } } },
+    '@kit.BasicServicesKit': { deviceInfo },
     '@kit.ArkWeb': { webview: { WebviewController } },
     '@kit.ArkTS': helpers,
     '../isp/CH340': { CH340: Adapter, usbLabel: () => 'CH340 已接入' },

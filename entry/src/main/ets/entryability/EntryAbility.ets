@@ -36,6 +36,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(stage: window.WindowStage): void {
-    stage.loadContent('pages/Index');
+    try {
+      stage.loadContent('pages/Index').catch((err: Error) => {
+        console.error('主页面加载失败：' + err.message);
+      });
+    } catch (err) {
+      console.error('无法启动主页面：' + (err as Error).message);
+    }
   }
 }

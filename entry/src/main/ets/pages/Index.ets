@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
@@ -92,13 +93,18 @@ struct Index {
     }
   };
 
-  private bars(): void {
-    if (!this.host) return;
+  private async bars(): Promise<void> {
+    if (!this.host || deviceInfo.deviceType === '2in1') return;
+    if (!canIUse('SystemCapability.WindowManager.WindowManager.Core')) return;
     const ink = this.darkUI ? '#FFFFFF' : '#162432';
-    this.host.setWindowSystemBarProperties({
-      statusBarColor: '#00000000', statusBarContentColor: ink,
-      navigationBarColor: '#00000000', navigationBarContentColor: ink
-    }).catch(() => {});
+    try {
+      await this.host.setWindowSystemBarProperties({
+        statusBarColor: '#00000000', statusBarContentColor: ink,
+        navigationBarColor: '#00000000', navigationBarContentColor: ink
+      });
+    } catch (err) {
+      console.warn('窗口未能更新系统栏外观，保留系统默认设置。');
+    }
   }
 
   private async watchWindow(): Promise<void> {

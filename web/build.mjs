@@ -20,6 +20,7 @@ function licenseFiles() {
     })
     .join('\n\n');
 }
+const { versionName } = JSON.parse(get('../AppScope/app.json5')).app;
 const legal = [
   get('../THIRD_PARTY.txt'),
   licenseFiles(),
@@ -34,6 +35,7 @@ const output = await build({
   entryPoints: ['app.js'],
   bundle: true,
   minify: true,
+  define: { __APP_VERSION__: JSON.stringify(versionName) },
   legalComments: 'inline',
   write: false,
   target: 'chrome99',

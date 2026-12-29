@@ -1,7 +1,7 @@
 [
   {
     "tag": "archive/isp-initial",
-    "commit": "1d429542d8265c4609765748d5f788f655195772",
+    "commit": "49d98afcd738c7c95a6d3273ba6767f9ed88fe8e",
     "sources": [
       {
         "file": "DouISP-A2-1.0.1-DevEco.zip",
@@ -17,7 +17,7 @@
   },
   {
     "tag": "archive/isp-store",
-    "commit": "0ef10b8ff5067cdf4f7ff2aee280887b4d135973",
+    "commit": "45cab30fdd771edbde936b3b46e3872fcb0bfbdc",
     "sources": [
       {
         "file": "StoreDraft-original.zip",
@@ -29,7 +29,7 @@
   },
   {
     "tag": "archive/isp-renamed",
-    "commit": "bee66930b135b1cd5838d2cf907d7be2822ec960",
+    "commit": "4307907c4e4c0e216327c63617514c08a962f8d1",
     "sources": [
       {
         "file": "DouISP-StoreKit.zip",
@@ -41,7 +41,7 @@
   },
   {
     "tag": "demo",
-    "commit": "45367eadb47636b70593054574591f85f5a2eaa3",
+    "commit": "4491c0b0f6ec8ab024fcc94ca3b081d86ebe9d54",
     "sources": [
       {
         "file": "DJISP.zip",
@@ -53,7 +53,7 @@
   },
   {
     "tag": "archive/ide-2.0.0",
-    "commit": "05274bd026e1d76987a0910253eea0b86ef1214d",
+    "commit": "1e0794088b3ffaaf5b5b8df3e708e0a6294f721d",
     "sources": [
       {
         "file": "DouIDE.zip",
@@ -65,7 +65,7 @@
   },
   {
     "tag": "archive/ide-2.0.1",
-    "commit": "c9c5e65a5c9e19b05c9042e58c3b3ce9b4749232",
+    "commit": "aff1f879f3f299dc877bb42e52d6b863c9f9e843",
     "sources": [
       {
         "file": "DouIDE-2.0.1.zip",
@@ -77,7 +77,7 @@
   },
   {
     "tag": "archive/ide-2.1.0",
-    "commit": "8746e9b292409940221ebf06b7ab0bf84be94425",
+    "commit": "f559728db0499019676476da236efbb8c6f14469",
     "sources": [
       {
         "file": "DouIDE-2.1.0.zip",

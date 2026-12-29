@@ -1600,16 +1600,18 @@ function update() {
 }
 function diag(s, owner = project, ownerScope = activeScope) {
   const m = s.match(/^(?:\/src\/)?([^:\r\n]+\.[ch]):(\d+)[: ,]/i);
-  const full = m ? (ownerScope ? ownerScope + '/' + m[1] : m[1]) : '';
+  const mod = !m && s.match(/\bmodule\s+['"]([^'"]+\.[ch])['"]/i);
+  const rel = m ? m[1] : mod ? mod[1] : '';
+  const full = rel ? (ownerScope ? ownerScope + '/' + rel : rel) : '';
   const jump =
-    m && Object.prototype.hasOwnProperty.call(owner.files, full)
+    rel && Object.prototype.hasOwnProperty.call(owner.files, full)
       ? () => {
           if (isp || !folders.includes(owner) || !Object.hasOwn(owner.files, full)) return;
           selectFile(full, owner);
-          editor.jump(+m[2]);
+          if (m) editor.jump(+m[2]);
         }
       : null;
-  if (s.trim()) log(s, /error|undefined global|失败/i.test(s) ? 'err' : 'warn', jump);
+  if (s.trim()) log(s, /error|undefined global|multiple definition|失败/i.test(s) ? 'err' : 'warn', jump);
 }
 function compile(thenFlash = false) {
   if (isp || reading) return;

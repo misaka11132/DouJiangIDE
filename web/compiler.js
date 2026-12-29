@@ -24,6 +24,19 @@ const macros = [
 ];
 const log = [];
 const textEncoder = new TextEncoder();
+function rewriteUnits(text, unitNames) {
+  if (!unitNames || !unitNames.size || !text) return text;
+  return String(text)
+    .replace(/(\bmodule\s+['"]?)(unit\d+)(['"]?)/gi, (all, pre, tag, post) =>
+      unitNames.has(tag) ? pre + unitNames.get(tag) + post : all,
+    )
+    .replace(/\b(unit\d+)\.asm:(\d+):/g, (all, tag, lineNo) =>
+      unitNames.has(tag) ? unitNames.get(tag) + ' (asm:' + lineNo + '):' : all,
+    )
+    .replace(/\b(unit\d+)\.(rel|asm|lst|sym)\b/g, (all, tag) =>
+      unitNames.has(tag) ? unitNames.get(tag) : all,
+    );
+}
 function info(msg) {
   if (log.length < 128) log.push(String(msg).slice(0, 800));
 }
@@ -33,13 +46,14 @@ function status(label) {
 function stepError(label) {
   throw Error(label + '失败');
 }
-async function invoke(tool, name, args, files, outputs, stdin = '') {
+async function invoke(tool, name, args, files, outputs, stdin = '', unitNames = null) {
   let offset = 0;
   const input = textEncoder.encode(stdin);
+  const emit = unitNames ? (m) => info(rewriteUnits(m, unitNames)) : info;
   let mod = await tool({
     thisProgram: name,
-    print: info,
-    printErr: info,
+    print: emit,
+    printErr: emit,
     noInitialRun: true,
     stdin: () => (offset < input.length ? input[offset++] : null),
   });
@@ -812,7 +826,8 @@ async function compile(project, compat, soft) {
   if (!names.length || names.length > 16) throw Error('工程需包含 1 至 16 个 .c 源文件');
   const sources = Object.create(null),
     rels = Object.create(null),
-    units = [];
+    units = [],
+    unitNames = new Map();
   const canonical = new Map(all.map((x) => [x.toLowerCase(), x]));
   const standard = new Map(Object.keys(SDK.headers).map((x) => [x.toLowerCase(), x]));
   function include(file, path) {
@@ -846,6 +861,7 @@ async function compile(project, compat, soft) {
   for (let j = 0; j < names.length; j++) {
     const c = names[j],
       tag = 'unit' + j;
+    unitNames.set(tag, c);
     status('预处理  ' + c);
     const pp = await invoke(
       DJcpp,
@@ -878,10 +894,10 @@ async function compile(project, compat, soft) {
       content,
     );
     status('汇编  ' + c);
-    const obj = await invoke(DJas, 'sdas8051', ['-plosgffw', r, a], asm, [r]);
+    const obj = await invoke(DJas, 'sdas8051', ['-plosgffw', r, a], asm, [r], '', unitNames);
     if (soft && /^_main:\s*$/m.test(asm[a]) && !/^_djisp_isr:\s*$/m.test(asm[a]))
       throw Error('软复位需要标准 main(void) 函数。请检查入口或改用手动模式。');
-    units.push({ r, main: /^_main:\s*$/m.test(asm[a]) });
+    units.push({ r, file: c, main: /^_main:\s*$/m.test(asm[a]) });
     rels[r] = obj[r];
   }
   if (units.filter((x) => x.main).length !== 1) throw Error('工程需要且只能有一个 main 函数');
@@ -909,11 +925,37 @@ async function compile(project, compat, soft) {
     '-e',
     '',
   ].join('\n');
-  const linked = await invoke(DJld, 'sdld', ['-nf', 'main.lk'], rels, ['main.ihx', 'main.mem']);
+  const logBeforeLink = log.length;
+  let linked;
+  try {
+    linked = await invoke(DJld, 'sdld', ['-nf', 'main.lk'], rels, ['main.ihx', 'main.mem'], '', unitNames);
+  } catch (err) {
+    for (const line of log.slice(logBeforeLink)) {
+      const dm = line.match(/Multiple definition of (\S+)/);
+      if (dm) {
+        const sym = dm[1],
+          re = new RegExp('^S\\s+' + sym.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+Def', 'm');
+        const owners = units.filter((u) => re.test(rels[u.r])).map((u) => u.file);
+        if (owners.length)
+          info(
+            'Multiple definition of ' +
+              sym +
+              ' in ' +
+              owners.join(', ') +
+              ' (符号 ' +
+              sym +
+              ' 在以下源文件中重复定义：' +
+              owners.join('、') +
+              ')',
+          );
+      }
+    }
+    throw err;
+  }
   const result = linked['main.ihx'];
   if (!result.includes(':00000001FF')) throw Error('没有产生完整的 Intel HEX');
   if (/ERROR|overflow|Could not get/i.test(linked['main.mem']))
-    throw Error('链接内存布局异常\n' + linked['main.mem']);
+    throw Error('链接内存布局异常\n' + rewriteUnits(linked['main.mem'], unitNames));
   return result;
 }
 self.onmessage = async (e) => {

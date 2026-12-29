@@ -52,10 +52,19 @@ Node 测试使用 TypeScript 5.6.3。先安装 web 和 tests 两组依赖，串�
 ~~~sh
 npm --prefix web ci
 npm --prefix tests ci
+npm --prefix web run build
 npm --prefix tests test
+node tests/beta1.mjs
 python3 tests/ui.py
 python3 tests/workspace.py
 python3 tests/features.py
+python3 tests/menus.py
+python3 tests/selection.py
+python3 tests/dev4.py
+python3 tests/dev6.py
+python3 tests/dev7.py
+python3 tests/dev8.py
+python3 tests/beta1.py
 ~~~
 
 如已安装 uCsim 的 s51，可额外模拟验证 11.0592 MHz、12T 的点灯固件。下面的 HEX 输出仅供测试。
@@ -72,6 +81,8 @@ python3 tests/softisp.py soft.hex
 - ui.py 验证编辑器、导入导出、F7、错误定位、草稿恢复、布局、模拟 USB 桥接以及断网运行。
 - workspace.py 验证旧版草稿迁移、关闭与重开标签、同名 main.c 隔离、嵌套头文件、整个工作区 ZIP 往返、外部 HEX 保护、冲突拦截及减弱动效偏好。
 - features.py 覆盖真实键鼠输入、Tab 插入及撤销、离线编译、工程符号隔离、主题与布局持久化、长目录的关闭按钮、记录复制删除、模拟软复位状态和 17 种视口。
+- menus.py 与 selection.py 覆盖主题下拉、键盘焦点、触控长按、旋转时的活动标签，以及缩放和滚动后的拖选、引用高亮与剪贴板。
+- dev4.py、dev6.py、dev7.py、dev8.py 分别检查文档与 ZIP、诊断、ISP、串口与草稿。beta1.mjs 和 beta1.py 覆盖大型工作区及跨功能回归。
 - softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器可以检查新应答字节与寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
 测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。

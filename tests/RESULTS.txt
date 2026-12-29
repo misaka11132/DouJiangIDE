@@ -194,3 +194,23 @@ PASS 17 viewports, dock/drawer transitions and safe areas, serial full height
 - 其余 Playwright 套件（ui.py、workspace.py、features.py、dev4.py、dev6.py、dev7.py、dev8.py）：全部 PASS，无未捕获异常或外部请求
 - uCsim s51 0.6.4 软复位监听验证：5/5 PASS
 - Entry/isp/Hex.ts 与 Stc.ts 严格 tsc --noEmit 检查：0 错误
+
+2026-12-29　1.0.1 开发分支真机反馈与界面离线复测（代码 b2aa02e）
+
+Node.js 24.12.0、Python 3.12.3、Playwright Chromium Headless Shell 1260。
+应用版本保持 com.doujiang.ide 1.0.0 / 10000，未发布。
+
+- 重建内置页面后 index.html（2,191,809 字节）和 THIRD_PARTY.txt 与提交逐字节一致。
+- scripts/check_repo.py --history 通过，覆盖 7 个历史标签。Hex.ts、Stc.ts 严格 tsc --noEmit 通过。
+- npm --prefix tests test 通过，含 run.cjs 57 项、dev7.cjs 14 项、桥接、编译、串口、文件、诊断与历史。
+  覆盖 Want 流参数、页面加载失败、文件选择、USB 异常和释放、冷启动失败、脱敏诊断与待确认写入失效。
+- beta1.mjs 通过，含 300 文件中文 ZIP 往返、600 次快照、6 型号模拟无擦写握手。
+- compile.mjs 生成普通与带监听 HEX，softisp.py 在 s51 上通过 5 项 UART 测试。
+- 浏览器回归 ui、workspace、features、menus、selection、dev4、dev6、dev7、dev8、beta1 全部通过。
+  覆盖 17 种视口、主题弹层、旋转后同名标签、鼠标选区与复制、ZIP 预览、互斥分支诊断、
+  串口互斥、外部 HEX 原样传递、断开后的迟到消息、草稿读取失败保护和 ZIP 备份。
+  200 文件样例首次渲染 9 个文件行，首次编译约 2.04 秒，串口暂停期间突发 520 帧。
+
+构建机检测到 JDK 17，缺少 HarmonyOS Command Line Tools 和 ohpm。
+未复编 ArkTS 或生成 HAP，原 34 条警告的剩余数量待 DevEco 核对。
+未连接硬件。ArkWeb 选区、系统文件选择器、USB 时序、冷启动、监听复位与烧录均待真机验证。

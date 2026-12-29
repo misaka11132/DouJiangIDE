@@ -33,7 +33,7 @@ def check_project():
     app = json.loads(read('AppScope/app.json5'))['app']
     version = app['versionName']
     require(app['bundleName'] == 'com.doujiang.ide', '请核对包名和草稿迁移方案')
-    require(isinstance(app['versionCode'], int) and app['versionCode'] >= 10000, '请核对鸿蒙版本码')
+    require(isinstance(app['versionCode'], int) and app['versionCode'] > 10000, '升级版本码必须高于已上架的 10000')
     require(re.fullmatch(r'\d+\.\d+\.\d+', version), '版本号格式异常')
     for f in ('oh-package.json5', 'entry/oh-package.json5', 'web/package.json', 'web/package-lock.json'):
         obj = json.loads(read(f))

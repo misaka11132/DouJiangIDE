@@ -2402,6 +2402,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     }
     case 'target':
+      if (!transfer) break;
       detected = ['11x12', '11x6', '12x12', '12x6'].includes(a) ? a : '';
       if (transfer?.probe && b === 'ack') installed = true;
       modeUI();
@@ -2411,6 +2412,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       $('copyIsp').hidden = !a;
       break;
     case 'targetInfo':
+      if (!transfer) break;
       try {
         const info = JSON.parse(a);
         if (info && info.verified === true && info.id) {
@@ -2442,7 +2444,9 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     case 'usb':
       uart?.onUsbChange(a);
-      if (!a.includes('已接入') && (installed || detected || coldConfirmed || coldSessionOk)) {
+      if (!a.includes('已接入') || ($('usb').textContent.includes('已接入') && $('usb').textContent !== a)) {
+        // Leave ISP busy until idle, but never apply the old connection's late results.
+        transfer = null;
         installed = false;
         detected = '';
         coldConfirmed = false;

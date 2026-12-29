@@ -162,6 +162,7 @@ class WebviewController {
   }
 }
 const deviceInfo = { deviceType: 'phone' };
+let usbStatus = 'CH340 已接入';
 globalThis.canIUse = () => true;
 const { Index } = load(
   'pages/Index.ets',
@@ -170,7 +171,7 @@ const { Index } = load(
     '@kit.BasicServicesKit': { deviceInfo },
     '@kit.ArkWeb': { webview: { WebviewController } },
     '@kit.ArkTS': helpers,
-    '../isp/CH340': { CH340: Adapter, usbLabel: () => 'CH340 已接入' },
+    '../isp/CH340': { CH340: Adapter, usbLabel: () => usbStatus },
     '../isp/Documents': documents,
     '../isp/Stc': S,
     '../isp/Hex': H,
@@ -243,6 +244,24 @@ async function until(ok) {
   assert.equal(opened, 0);
   assert.equal(page.pending, false);
   console.log('PASS malformed firmware rejected and no hardware access before confirm');
+  for (const state of ['等待 CH340', '请只接一块板', '后台']) {
+    await call('flash', { ...opt, entryMode: 'cold', coldVerified: true });
+    assert.equal(page.pending, true);
+    if (state === '后台') {
+      page.onPageHide();
+      page.onPageShow();
+    } else {
+      usbStatus = state;
+      page.refresh();
+      usbStatus = 'CH340 已接入';
+      page.refresh();
+    }
+    dialog.secondaryButton.action();
+    assert.equal(opened, 0);
+    assert.equal(page.pending, false);
+    assert.equal(events.at(-1)[0], 'idle');
+  }
+  console.log('PASS disconnect, ambiguous USB and background invalidate pending write confirmation');
   const open = call('connect', { bits: 8, parity: 'N', stop: 1, rate: 115200 });
   await until(() => page.uart);
   assert.deepEqual(openedArgs, [115200, 8, 'N', 1, true]);

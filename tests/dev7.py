@@ -24,6 +24,7 @@ window.djDevice = {
     if (req.op === 'connect') setTimeout(() => djReceive('connected'), 2);
     if (req.op === 'close') setTimeout(() => djReceive('closed'), 2);
     if (req.op === 'detect' || req.op === 'flash') {
+      if (window.holdIsp) return;
       setTimeout(() => {
         djReceive('progress', 'TEST', 'mock', 100);
         djReceive('target', '11x12', '');
@@ -183,10 +184,24 @@ with sync_playwright() as pw:
     print('PASS compile failure aborts compile-and-flash without sending flash request')
 
     # 7. USB unplug clears coldSessionOk & coldConfirmed so unknown next board is gated
+    p.evaluate('window.holdIsp = true')
+    p.click('#detect')
+    assert p.is_disabled('#detect')
+    assert p.evaluate("sent.at(-1).op === 'detect' && !('body' in sent.at(-1))")
     p.evaluate("djReceive('usb', '等待 CH340')")
     p.evaluate("djReceive('usb', 'CH340 已接入')")
+    p.evaluate("""() => {
+      djReceive('target','11x12','ack')
+      djReceive('targetInfo', JSON.stringify({
+        id: 0xf002, verified: true, entryMode: 'cold', coldOk: true, rate: 115200
+      }))
+    }""")
+    assert p.is_disabled('#detect')
+    p.evaluate("djReceive('idle')")
+    assert '57600' in p.inner_text('#deviceMemoText')
     assert not p.is_checked('#coldConfirm')
     p.select_option('#ispMode', 'smart')
+    assert p.is_hidden('#useClock')
     assert '不盲动控制线' in p.inner_text('#ispModeHelp')
     print('PASS USB unplug clears session cold-start confirmation')
 

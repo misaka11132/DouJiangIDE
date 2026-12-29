@@ -138,7 +138,10 @@ struct Index {
 
   private refresh(): void {
     if (!this.live || !this.foreground) return;
-    try { this.emit('usb', usbLabel()); } catch (_) { this.emit('usb', 'USB 不可用'); }
+    let label: string = 'USB 不可用';
+    try { label = usbLabel(); } catch (_) { /* Treat enumeration failure as lost contact. */ }
+    if (this.pending && label !== 'CH340 已接入') this.session++;
+    this.emit('usb', label);
   }
 
   aboutToAppear(): void {
@@ -297,6 +300,7 @@ struct Index {
               ? '\n首次写入监听固件。请等界面提示后，再开关一次单片机电源。'
               : '\n请等界面提示后手动重新上电一次。';
         const rateNote = req.autoRate === true ? ' · 自动协商速率' : (' · ' + req.rate + ' bps');
+        const confirmationSession = this.session;
         this.pending = true;
         this.getUIContext().showAlertDialog({
           title: '确认覆盖原程序？',
@@ -306,7 +310,10 @@ struct Index {
           primaryButton: { value: '取消', action: () => { this.dismiss(); } },
           secondaryButton: { value: '确认烧录', fontColor: '#B23E2B', action: () => {
             this.pending = false;
-            if (this.foreground && this.occupied === '') this.program(req, image);
+            if (confirmationSession !== this.session) {
+              this.emit('error', '连接或前台状态已变化，未擦写。请重新核对设备并确认烧录。', 'flash');
+              this.dismiss();
+            } else if (this.foreground && this.occupied === '') this.program(req, image);
             else this.dismiss();
           } },
           cancel: () => { this.dismiss(); }

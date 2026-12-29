@@ -21,6 +21,16 @@ function licenseFiles() {
     .join('\n\n');
 }
 const { versionName } = JSON.parse(get('../AppScope/app.json5')).app;
+const lintBundle = await build({
+  absWorkingDir: process.cwd(),
+  entryPoints: ['lint-worker.js'],
+  bundle: true,
+  minify: true,
+  write: false,
+  target: 'chrome99',
+  platform: 'browser',
+  format: 'iife',
+});
 const legal = [
   get('../THIRD_PARTY.txt'),
   licenseFiles(),
@@ -35,7 +45,10 @@ const output = await build({
   entryPoints: ['app.js'],
   bundle: true,
   minify: true,
-  define: { __APP_VERSION__: JSON.stringify(versionName) },
+  define: {
+    __APP_VERSION__: JSON.stringify(versionName),
+    __LINT_WORKER__: JSON.stringify(lintBundle.outputFiles[0].text),
+  },
   legalComments: 'inline',
   write: false,
   target: 'chrome99',

@@ -82,7 +82,7 @@ export function decode(bytes) {
   }
 }
 export function safeAssetPath(n) {
-  if (typeof n !== 'string' || n.length > 240 || !validAsset.test(basename(n))) return false;
+  if (typeof n !== 'string' || n.includes('\\') || n.length > 240 || !validAsset.test(basename(n))) return false;
   const path = n.split('/');
   return path.length <= 13 && path.slice(0, -1).every((x) => validSegment.test(x) && !/[. ]$/.test(x));
 }
@@ -119,7 +119,7 @@ export function validDirPath(n) {
   return parts.length <= 12 && parts.every((x) => validSegment.test(x) && !/[. ]$/.test(x));
 }
 export function validPath(n) {
-  if (typeof n !== 'string' || n.length > 240 || !validSource.test(basename(n))) return false;
+  if (typeof n !== 'string' || n.includes('\\') || n.length > 240 || !validSource.test(basename(n))) return false;
   const path = n.split('/');
   return path.length <= 13 && path.slice(0, -1).every((x) => validSegment.test(x) && !/[. ]$/.test(x));
 }

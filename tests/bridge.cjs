@@ -36,10 +36,15 @@ const helpers = {
   },
 };
 const disk = new Map();
+let shareMode = 'ok';
+let savedCalls = 0;
+const shareCalls = [];
+const mockFiles = new Map();
 const fileIo = {
-  OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4 },
+  OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_ONLY: 0 },
   openSync: (fd) => ({ fd }),
   closeSync: () => {},
+  mkdirSync: () => {},
   writeSync(fd, d) {
     const b = Buffer.from(d);
     disk.set(fd, b);
@@ -51,8 +56,42 @@ const fileIo = {
   },
   accessSync: (f) => disk.has(f),
   readTextSync: (f) => disk.get(f).toString('utf8'),
+  async open(uri) {
+    const entry = mockFiles.get(uri);
+    if (!entry) throw Error('missing mock file ' + uri);
+    return { fd: uri, name: entry.name };
+  },
+  async stat(fd) {
+    return { size: mockFiles.get(fd).data.length };
+  },
+  async read(fd, buf) {
+    const data = mockFiles.get(fd).data;
+    new Uint8Array(buf).set(data);
+    return data.length;
+  },
+  async write(_fd, buf) {
+    savedCalls++;
+    return buf.byteLength;
+  },
+  async close(file) {
+    mockFiles.get(file.fd).closed++;
+  },
 };
-const documents = load('isp/Documents.ets', { '@kit.ArkTS': helpers, '@kit.CoreFileKit': { fileIo } });
+const documents = load('isp/Documents.ets', {
+  '@kit.ArkTS': helpers,
+  '@kit.CoreFileKit': {
+    fileIo,
+    fileUri: { getUriFromPath: (p) => 'file://share' + p },
+    picker: {
+      DocumentSaveOptions: class {},
+      DocumentViewPicker: class {
+        async save() {
+          return ['file://saved/out'];
+        }
+      },
+    },
+  },
+});
 const H = load('isp/Hex.ts', {}),
   S = load('isp/Stc.ts', { './Hex': H });
 const events = [],
@@ -142,7 +181,14 @@ async function until(ok) {
 (async () => {
   const page = new Index();
   page.getUIContext = () => ({
-    getHostContext: () => ({ filesDir: 'private' }),
+    getHostContext: () => ({
+      filesDir: 'private',
+      cacheDir: '/cache',
+      async startAbility(want) {
+        if (shareMode === 'fail') throw Error('no share target');
+        shareCalls.push(want);
+      },
+    }),
     showAlertDialog: (obj) => {
       dialog = obj;
     },
@@ -232,6 +278,34 @@ async function until(ok) {
   await call('flash', { ...opt, probe: true, soft: true });
   assert.equal(opened, before);
   assert.match(events.at(-1)[1], /禁止写入/);
+  // dev.4: shareDocument (system + fallback + invalid name rejection) and incoming Want URIs
+  await call('share', { name: '../evil.c', body: 'YQ==' });
+  assert.equal(events.at(-1)[0], 'error');
+  await call('share', { name: 'notes.md', body: Buffer.from('# hi').toString('base64') });
+  assert.equal(events.at(-1)[0], 'shared');
+  assert.equal(events.at(-1)[1], 'system');
+  assert.equal(shareCalls[0].action, 'ohos.want.action.sendData');
+  assert.equal(shareCalls[0].type, 'text/markdown');
+  shareMode = 'fail';
+  mockFiles.set('file://saved/out', { name: 'notes.txt', data: Buffer.alloc(0), closed: 0 });
+  await call('share', { name: 'notes.txt', body: Buffer.from('hi').toString('base64') });
+  assert.equal(events.at(-1)[0], 'shared');
+  assert.equal(events.at(-1)[1], 'saved');
+  assert.equal(savedCalls, 1);
+  // Queue incoming external URIs (bad scheme rejected, deduped, delivered as opened('external') after draft)
+  mockFiles.set('file://ext/demo.md', { name: 'demo.md', data: Buffer.from('# external'), closed: 0 });
+  documents.queueIncomingUris(['/etc/passwd', 'file://ext/demo.md', 'file://ext/demo.md']);
+  assert.equal(documents.hasIncomingUris(), true);
+  events.length = 0;
+  await call('ready');
+  await until(() => events.some((e) => e[0] === 'opened'));
+  assert.deepEqual(events.find((e) => e[0] === 'opened'), ['opened', 'external', '', '0']);
+  assert.equal(mockFiles.get('file://ext/demo.md').closed, 1);
+  // Unsupported extension rejected cleanly
+  mockFiles.set('file://ext/bad.exe', { name: 'bad.exe', data: Buffer.from('MZ'), closed: 0 });
+  await assert.rejects(documents.readSharedUris(['file://ext/bad.exe']), /不支持/);
+  assert.equal(mockFiles.get('file://ext/bad.exe').closed, 1);
+  console.log('PASS dev.4 share fallback, filename guard and external URI open isolation');
   page.aboutToDisappear();
   assert.deepEqual(Object.keys(listeners), []);
   console.log('PASS first-write confirmation, no trigger, probe-write refused, clean shutdown');

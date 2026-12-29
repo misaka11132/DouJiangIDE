@@ -1465,6 +1465,7 @@ for (const id of ['picker', 'folderPicker', 'workspacePicker'])
     const folder = id !== 'picker';
     const wholeTree = id === 'workspacePicker';
     let files = Array.from($(id).files);
+    $(id).value = '';
     if (folder)
       files = files.filter(
         (f) =>

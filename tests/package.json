@@ -1,6 +1,6 @@
 {
   "name": "doujiang-ide-tests",
   "private": true,
-  "scripts": { "test": "node run.cjs && node bridge.cjs && node compile.mjs && node serial.mjs" },
+  "scripts": { "test": "node run.cjs && node bridge.cjs && node compile.mjs && node serial.mjs && node dev4.mjs" },
   "devDependencies": { "typescript": "5.6.3" }
 }

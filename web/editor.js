@@ -27,6 +27,7 @@ import {
 } from '@codemirror/commands';
 import { cpp } from '@codemirror/lang-cpp';
 import {
+  StreamLanguage,
   syntaxHighlighting,
   HighlightStyle,
   bracketMatching,
@@ -72,6 +73,78 @@ const highlight = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.marks },
 );
+import { fileExt, isSourceFile } from './files.js';
+const jsonLang = StreamLanguage.define({
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.match(/^"(?:[^"\\]|\\.)*"/)) return stream.match(/^\s*:/, false) ? 'meta' : 'string';
+    if (stream.match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/)) return 'number';
+    if (stream.match(/^(?:true|false|null)\b/)) return 'keyword';
+    if (stream.match(/^[{}\[\]:,]/)) return 'punctuation';
+    stream.next();
+    return null;
+  },
+});
+const asmLang = StreamLanguage.define({
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.match(/^;.*/)) return 'comment';
+    if (stream.match(/^"(?:[^"\\]|\\.)*"|^'(?:[^'\\]|\\.)*'/)) return 'string';
+    if (stream.match(/^(?:0x[0-9a-f]+|[0-9][0-9a-f]*h|[01]+b|\d+)\b/i)) return 'number';
+    if (stream.sol() && stream.match(/^[A-Za-z_.$][\w.$]*:/)) return 'def';
+    if (stream.match(/^\b(?:ORG|EQU|SET|DB|DW|DS|BIT|DATA|IDATA|XDATA|CODE|END|USING|PUBLIC|EXTRN|CSEG|DSEG|ISEG|XSEG|BSEG|NAME|INCLUDE|MACRO|ENDM)\b/i))
+      return 'meta';
+    if (
+      stream.match(
+        /^\b(?:MOV|MOVC|MOVX|PUSH|POP|XCH|XCHD|ADD|ADDC|SUBB|INC|DEC|MUL|DIV|DA|ANL|ORL|XRL|CLR|CPL|RL|RLC|RR|RRC|SWAP|ACALL|LCALL|RET|RETI|AJMP|LJMP|SJMP|JMP|JZ|JNZ|JC|JNC|JB|JNB|JBC|CJNE|DJNZ|NOP|SETB)\b/i,
+      )
+    )
+      return 'keyword';
+    if (stream.match(/^\b(?:A|B|C|AB|DPTR|PC|SP|PSW|ACC|R[0-7]|P[0-3](?:\.\d)?|IE|IP|SCON|SBUF|TCON|TMOD|TH[0-2]|TL[0-2]|T2CON|PCON)\b/i))
+      return 'variableName';
+    if (stream.match(/^[A-Za-z_]\w*/)) return null;
+    stream.next();
+    return 'operator';
+  },
+});
+const mdLang = StreamLanguage.define({
+  startState: () => ({ fence: false }),
+  token(stream, st) {
+    if (stream.sol()) {
+      if (stream.match(/^```.*$/)) {
+        st.fence = !st.fence;
+        return 'meta';
+      }
+      if (st.fence) {
+        stream.skipToEnd();
+        return 'string';
+      }
+      if (stream.match(/^#{1,6}\s+.*$/)) return 'keyword';
+      if (stream.match(/^>\s?/)) return 'comment';
+      if (stream.match(/^(?:[-*_]\s*){3,}$/)) return 'punctuation';
+      if (stream.match(/^\s*(?:[-*+]|\d+\.)\s+/)) return 'operator';
+      if (stream.match(/^\|/)) return 'punctuation';
+    }
+    if (st.fence) {
+      stream.skipToEnd();
+      return 'string';
+    }
+    if (stream.match(/^`[^`]+`/)) return 'meta';
+    if (stream.match(/^\*\*[^*]+\*\*|^__[^_]+__/)) return 'keyword';
+    if (stream.match(/^!\[[^\]]*\]\([^)]*\)|^\[[^\]]*\]\([^)]*\)/)) return 'def';
+    if (stream.match(/^\|\s*/)) return 'punctuation';
+    stream.next();
+    return null;
+  },
+});
+function langExtensions(name) {
+  const ext = fileExt(name);
+  if (!name || isSourceFile(name)) return [cpp(), highlight];
+  if (ext === 'json') return [jsonLang, EditorView.lineWrapping];
+  if (ext === 'asm') return [asmLang];
+  if (ext === 'md') return [mdLang, EditorView.lineWrapping];
+  return [EditorView.lineWrapping];
+}
 const phrases = {
   Find: '查找',
   Replace: '替换',
@@ -152,12 +225,28 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     const line = state.doc.lineAt(sel.head);
     position(line.number, sel.head - line.from + 1);
   }
-  function stateFor(text, saved) {
+  function stateFor(text, saved, name = '') {
     const max = text.length;
+    const ext = fileExt(name);
+    const isCode = !name || isSourceFile(name);
     const selection =
       saved && Number.isInteger(saved[0]) && Number.isInteger(saved[1])
         ? EditorSelection.single(Math.min(Math.max(0, saved[0]), max), Math.min(Math.max(0, saved[1]), max))
         : undefined;
+    const modeExts = langExtensions(name);
+    const compExts = isCode
+      ? [
+          autocompletion({
+            override: completion.sources,
+            interactionDelay: 0,
+            activateOnTypingDelay: 100,
+            defaultKeymap: false,
+            optionClass: () => 'localHint',
+            maxRenderedOptions: 10,
+          }),
+        ]
+      : [];
+    const labelMap = { md: 'Markdown 编辑器', txt: '文本编辑器', json: 'JSON 编辑器', asm: 'ASM 编辑器' };
     return EditorState.create({
       doc: text,
       selection,
@@ -175,22 +264,14 @@ export function startEditor(parent, changed, position, getProject, provider = nu
         closeBrackets(),
         highlightSelectionMatches(),
         foldGutter(),
-        EditorState.tabSize.of(4),
-        indentUnit.of('    '),
-        cpp(),
+        EditorState.tabSize.of(ext === 'json' ? 2 : 4),
+        indentUnit.of(ext === 'json' ? '  ' : '    '),
         syntaxHighlighting(theme),
-        highlight,
-        autocompletion({
-          override: completion.sources,
-          interactionDelay: 0,
-          activateOnTypingDelay: 100,
-          defaultKeymap: false,
-          optionClass: () => 'localHint',
-          maxRenderedOptions: 10,
-        }),
+        modeExts,
+        compExts,
         Prec.high(
           keymap.of([
-            { key: 'Tab', run: completion.tab },
+            { key: 'Tab', run: isCode ? completion.tab : indentWithTab.run },
             { key: 'Mod-d', run: copyLineDown, preventDefault: true },
             { key: 'Mod-Shift-k', run: deleteLine, preventDefault: true },
             { key: 'Mod-/', run: toggleLineComment, preventDefault: true },
@@ -203,7 +284,7 @@ export function startEditor(parent, changed, position, getProject, provider = nu
               },
               preventDefault: true,
             },
-            ...completionKeymap,
+            ...(isCode ? completionKeymap : []),
           ]),
         ),
         keymap.of([
@@ -218,7 +299,7 @@ export function startEditor(parent, changed, position, getProject, provider = nu
           autocorrect: 'off',
           autocapitalize: 'off',
           spellcheck: 'false',
-          'aria-label': 'C51 源码编辑器',
+          'aria-label': labelMap[ext] || 'C51 源码编辑器',
         }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) changed(current, u.state.doc.toString());
@@ -318,7 +399,7 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     const saved = prev ? null : savedViews.get(name);
     const y = prev ? prev.y : saved?.[2] || 0;
     const x = prev ? prev.x : saved?.[3] || 0;
-    v.setState(prev?.state || stateFor(src, saved));
+    v.setState(prev?.state || stateFor(src, saved, name));
     if (saved) savedViews.delete(name);
     v.scrollDOM.scrollTop = y;
     v.scrollDOM.scrollLeft = x;

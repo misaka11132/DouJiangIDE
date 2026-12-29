@@ -38,7 +38,7 @@ def example():
         path.mkdir(parents=True)
         (path/'main.c').write_text(src(num),encoding='utf8')
         (path/'extra.h').write_text('/* 头文件 */', encoding='utf8')
-    (root/'ignore.txt').write_text('skip me')
+    (root/'ignore.bin').write_text('skip me')
     return root
 def editor():
     return p.inner_text('.cm-content')

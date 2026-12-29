@@ -26,6 +26,10 @@ import {
 } from './ui.js';
 import {
   starter,
+  IMPORT_EXT_RE,
+  isSourceFile,
+  fileGbk,
+  compileFiles,
   validPath,
   validFolder,
   validDirPath,
@@ -735,12 +739,12 @@ async function newFile(old, targetFolder = project, prefixDir = '') {
   const initial = old || (prefixDir ? prefixDir + '/module.c' : 'module.c');
   const name = await ask(
     old ? '重命名文件' : '新建文件',
-    '保存到 ' + p.name + '。支持相对路径，如 src/led.c 或 include/led.h。重命名后请同步修改引用。',
+    '保存到 ' + p.name + '。支持相对路径，如 src/led.c、include/led.h、README.md、notes.txt、config.json 或 boot.asm。重命名后请同步修改引用。',
     '确定',
     initial,
   );
   if (!name || name === old || isp || !folders.includes(p)) return;
-  if (!validPath(name)) return toast('请使用简短的相对路径和 .c 或 .h 扩展名。');
+  if (!validPath(name)) return toast('请使用简短的相对路径和 .c、.h、.md、.txt、.json 或 .asm 扩展名。');
   const files = { ...p.files };
   if (old) delete files[old];
   if (Object.hasOwn(files, name)) return toast('已存在同名文件');
@@ -763,6 +767,10 @@ async function newFile(old, targetFolder = project, prefixDir = '') {
     if (active === from) active = to;
     if (p.active === old) p.active = name;
     editor.rename(from, to);
+    if (p.encodings?.[old]) {
+      p.encodings[name] = p.encodings[old];
+      delete p.encodings[old];
+    }
     if (p === project) applyFolder(p, p.active);
   }
   changed();
@@ -783,7 +791,7 @@ async function moveFile(file, srcFolder = project) {
   if (!raw || isp || !folders.includes(srcFolder)) return;
   const { folder: dstFolder, file: dstFile } = resolveTargetFile(raw, srcFolder);
   if (dstFolder === srcFolder && dstFile === file) return;
-  if (!validPath(dstFile)) return toast('目标路径无效，请使用简短的 .c 或 .h 路径。');
+  if (!validPath(dstFile)) return toast('目标路径无效，请使用简短的 .c、.h、.md、.txt、.json 或 .asm 路径。');
   if (dstFolder !== srcFolder && Object.keys(srcFolder.files).length <= 1)
     return toast('不能移空最后一个文件，请先保留至少一个文件或直接复制。');
   if (Object.hasOwn(dstFolder.files, dstFile)) return toast('目标位置已存在同名文件。');
@@ -811,8 +819,14 @@ async function moveFile(file, srcFolder = project) {
     return toastError(e);
   }
   const content = srcFolder.files[file];
+  const enc = srcFolder.encodings?.[file];
   delete srcFolder.files[file];
+  if (srcFolder.encodings) delete srcFolder.encodings[file];
   dstFolder.files[dstFile] = content;
+  if (enc) {
+    if (!dstFolder.encodings) dstFolder.encodings = {};
+    dstFolder.encodings[dstFile] = enc;
+  }
   if (srcFolder.active === file) srcFolder.active = Object.keys(srcFolder.files)[0];
   const from = keyOf(srcFolder, file),
     to = keyOf(dstFolder, dstFile);
@@ -839,7 +853,7 @@ async function copyFile(file, srcFolder = project) {
   );
   if (!raw || isp || !folders.includes(srcFolder)) return;
   const { folder: dstFolder, file: dstFile } = resolveTargetFile(raw, srcFolder);
-  if (!validPath(dstFile)) return toast('副本路径无效，请使用简短的 .c 或 .h 路径。');
+  if (!validPath(dstFile)) return toast('副本路径无效，请使用简短的 .c、.h、.md、.txt、.json 或 .asm 路径。');
   if (Object.hasOwn(dstFolder.files, dstFile)) return toast('目标位置已存在同名文件。');
   const files = { ...dstFolder.files, [dstFile]: srcFolder.files[file] };
   try {
@@ -1101,6 +1115,7 @@ async function deleteFile(name, targetFolder = project) {
     return;
   const key = keyOf(p, name);
   delete p.files[name];
+  if (p.encodings) delete p.encodings[name];
   unsaved.delete(key);
   if (p.active === name) p.active = Object.keys(p.files)[0];
   editor.forget(key);
@@ -1182,11 +1197,31 @@ function exportSource() {
   try {
     write(
       basename(project.active),
-      encode(project.files[project.active].replace(/\n/g, '\r\n'), activeConfig().gbk),
+      encode(project.files[project.active].replace(/\n/g, '\r\n'), fileGbk(project, project.active, activeConfig().gbk)),
     );
   } catch (e) {
     toastError(e);
   }
+}
+function scopeAssets(folder, scope = '') {
+  if (!folder?.assets) return undefined;
+  if (!scope) return { ...folder.assets };
+  const prefix = scope + '/';
+  const out = {};
+  for (const [k, v] of Object.entries(folder.assets)) {
+    if (k.startsWith(prefix)) out[k.slice(prefix.length)] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+function scopeEncodings(folder, scope = '') {
+  if (!folder?.encodings) return undefined;
+  if (!scope) return { ...folder.encodings };
+  const prefix = scope + '/';
+  const out = {};
+  for (const [k, v] of Object.entries(folder.encodings)) {
+    if (k.startsWith(prefix)) out[k.slice(prefix.length)] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 function exportArchive(sourceOnly = false) {
   try {
@@ -1194,6 +1229,8 @@ function exportArchive(sourceOnly = false) {
     const scoped = {
       name: basename(activeScope) || project.name,
       files: scopeFiles(project, activeScope),
+      assets: scopeAssets(project, activeScope),
+      encodings: scopeEncodings(project, activeScope),
       gbk: cfg.gbk,
     };
     const validHex = !firmware?.manual && firmware?.scopeKey === activeScopeKey() && firmware?.rev === rev ? firmware.hex : '';
@@ -1218,7 +1255,7 @@ function openFiles(hexOnly = false) {
     reading = post('open');
     return;
   }
-  $('picker').accept = hexOnly ? '.hex,.ihx' : '.c,.h,.uvproj,.zip,.hex,.ihx';
+  $('picker').accept = hexOnly ? '.hex,.ihx' : '.c,.h,.md,.txt,.json,.asm,.uvproj,.zip,.hex,.ihx';
   $('picker').value = '';
   $('picker').click();
 }
@@ -1319,10 +1356,10 @@ for (const id of ['picker', 'folderPicker', 'workspacePicker'])
     if (folder)
       files = files.filter(
         (f) =>
-          /\.(c|h|uvproj)$/i.test(f.name) &&
+          IMPORT_EXT_RE.test(f.name) &&
           !/(^|\/)(\.|node_modules\/|__MACOSX\/)/.test(f.webkitRelativePath),
       );
-    if (!files.length) return toast('请选择包含 .c 或 .h 的目录。');
+    if (!files.length) return toast('请选择包含支持文件（.c/.h/.md/.txt/.json/.asm）的目录。');
     if (files.length > MAX_IMPORT_FILES || files.reduce((sum, f) => sum + f.size, 0) > 2097152)
       return toast('一次最多导入 ' + MAX_IMPORT_FILES + ' 个文件、2 MiB。');
     try {
@@ -1420,7 +1457,8 @@ function update() {
   $('boot').disabled = isp || !!buildTask || !!project.soft;
   $('files').inert = isp;
   $('build').classList.toggle('compiling', !!buildTask);
-  $('build').disabled = isp || (!active && !buildTask);
+  const hasC = active && Object.keys(scopeFiles(project, activeScope)).some((f) => /\.c$/i.test(f));
+  $('build').disabled = isp || (!hasC && !buildTask);
   $('saveSource').disabled = !active;
   $('find').disabled = $('search').disabled = !active || isp;
   $('flash').hidden = !native;
@@ -1472,7 +1510,7 @@ function compile(thenFlash = false) {
     ownerScope = activeScope,
     scopeKey = activeScopeKey(),
     cfg = activeConfig(),
-    files = scopeFiles(owner, ownerScope);
+    files = compileFiles(scopeFiles(owner, ownerScope));
   try {
     checkCompileScope(files);
   } catch (e) {
@@ -1771,6 +1809,12 @@ $('rate').onchange = () => {
 $('encoding').onchange = () => {
   const gbk = !!+$('encoding').value;
   setProjectConfig(project, activeScope, { gbk });
+  if (project.encodings) {
+    for (const k of Object.keys(project.encodings)) {
+      if (underScope(k, activeScope)) delete project.encodings[k];
+    }
+    if (!Object.keys(project.encodings).length) delete project.encodings;
+  }
   text('codec', gbk ? 'GBK' : 'UTF-8');
   schedule();
 };

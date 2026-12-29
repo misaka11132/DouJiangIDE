@@ -162,7 +162,7 @@ async function compile(project, compat, soft) {
     !all.every(
       (n) =>
         n.length <= 240 &&
-        /^(?:[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}\/){0,12}[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,60}\.[ch]$/i.test(
+        /^(?:[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}\/){0,12}[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,60}\.[ch]$/i.test(
           n,
         ),
     )

@@ -379,6 +379,19 @@ aside {
 .ext.h {
   color: var(--orange);
 }
+.ext.md {
+  color: var(--teal);
+}
+.ext.txt {
+  color: var(--muted);
+}
+.ext.json {
+  color: var(--keyword);
+  font-size: 11px;
+}
+.ext.asm {
+  color: var(--string);
+}
 #fileActions,
 .config {
   border-top: 1px solid var(--border);

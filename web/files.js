@@ -1,6 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { unzipSync, zipSync, strToU8 } from 'fflate';
-export const validSource = /^[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,60}\.[ch]$/i;
+export const SOURCE_EXT_RE = /\.[ch]$/i;
+export const TEXT_EXT_RE = /\.(c|h|md|txt|json|asm)$/i;
+export const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+export const IMPORT_EXT_RE = /\.(c|h|md|txt|json|asm|uvproj|png|jpe?g|gif|webp|bmp)$/i;
+export const validSource = /^[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,60}\.(c|h|md|txt|json|asm)$/i;
+export const validAsset = /^[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,60}\.(png|jpe?g|gif|webp|bmp)$/i;
+const IMAGE_MIME = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+};
+export const fileExt = (n) => {
+  const s = basename(String(n || ''));
+  const i = s.lastIndexOf('.');
+  return i > 0 ? s.slice(i + 1).toLowerCase() : '';
+};
+export const isSourceFile = (n) => SOURCE_EXT_RE.test(String(n || ''));
+export const isMarkdownFile = (n) => /\.md$/i.test(String(n || ''));
+export const isTextFile = (n) => TEXT_EXT_RE.test(String(n || ''));
+export const isImageFile = (n) => IMAGE_EXT_RE.test(String(n || ''));
+export const imageMime = (n) => IMAGE_MIME[fileExt(n)] || '';
+export const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_ASSET_BYTES = 262144;
+export const MAX_ASSETS_TOTAL = 524288;
+export function compileFiles(files) {
+  const out = {};
+  for (const [k, v] of Object.entries(files || {})) if (isSourceFile(k)) out[k] = v;
+  return out;
+}
 export const starter =
   '#include <reg52.h>\n\nsbit LED1 = P2^0;\n\nvoid main(void)\n{\n    LED1 = 0;\n    while (1) {\n    }\n}\n';
 export function fresh(name = 'C51_Project', code = starter) {
@@ -39,11 +70,42 @@ export function encode(text, gbk) {
   return Uint8Array.from(bytes);
 }
 export function decode(bytes) {
+  const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
   try {
-    return { s: new TextDecoder('utf-8', { fatal: true }).decode(bytes), gbk: false };
+    return { s: new TextDecoder('utf-8', { fatal: true }).decode(bytes), gbk: false, bom };
   } catch {
-    return { s: new TextDecoder('gb18030', { fatal: true }).decode(bytes), gbk: true };
+    try {
+      return { s: new TextDecoder('gb18030', { fatal: true }).decode(bytes), gbk: true, bom: false };
+    } catch {
+      throw Error('无法按 UTF-8 或 GBK 解码文件，可能已损坏或包含无效字节。');
+    }
   }
+}
+export function safeAssetPath(n) {
+  if (typeof n !== 'string' || n.length > 240 || !validAsset.test(basename(n))) return false;
+  const path = n.split('/');
+  return path.length <= 13 && path.slice(0, -1).every((x) => validSegment.test(x) && !/[. ]$/.test(x));
+}
+export function safeAssets(assets) {
+  if (!assets || typeof assets !== 'object') return undefined;
+  const out = {};
+  let total = 0;
+  for (const [k, v] of Object.entries(assets)) {
+    if (!safeAssetPath(k) || typeof v !== 'string' || !SAFE_DATA_IMAGE_RE.test(v)) continue;
+    const est = Math.floor((v.length - v.indexOf(',') - 1) * 0.75);
+    if (est <= 0 || est > MAX_ASSET_BYTES || (total += est) > MAX_ASSETS_TOTAL) continue;
+    out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+export function isSafeFileEncoding(enc) {
+  return enc === 'utf-8' || enc === 'gbk';
+}
+export function fileGbk(folder, name, fallbackGbk = false) {
+  const enc = folder?.encodings?.[name];
+  if (enc === 'gbk') return true;
+  if (enc === 'utf-8') return false;
+  return fallbackGbk;
 }
 export function basename(s) {
   return s.split(/[\\/]/).pop();
@@ -82,16 +144,18 @@ export const MAX_IMPORT_FILES = 384;
 export const MAX_SPACE_FILES = 384;
 export const MAX_SPACE_FOLDERS = 48;
 export function checkCompileScope(files) {
-  const names = Object.keys(files);
+  const names = Object.keys(files).filter((f) => isSourceFile(f));
   const cFiles = names.filter((f) => /\.c$/i.test(f));
   if (!cFiles.length || cFiles.length > 16 || names.length > 48)
     throw Error('当前编译范围需包含 1 至 16 个 C 文件，连同头文件最多 48 个。请缩小或指定单个项目目录。');
 }
 export function checkFolder(files, multi = false) {
   const names = Object.keys(files);
-  const maxFiles = multi ? MAX_SPACE_FILES : 48;
+  const srcNames = names.filter((f) => isSourceFile(f));
+  const maxFiles = multi ? MAX_SPACE_FILES : 64;
+  const maxSrc = multi ? MAX_SPACE_FILES : 48;
   const maxC = multi ? MAX_SPACE_FILES : 16;
-  if (!names.length || names.length > maxFiles || names.filter((f) => /\.c$/i.test(f)).length > maxC)
+  if (!names.length || names.length > maxFiles || srcNames.length > maxSrc || srcNames.filter((f) => /\.c$/i.test(f)).length > maxC)
     throw Error(
       multi
         ? '单个工作区目录最多 ' + MAX_SPACE_FILES + ' 个文件。请拆分目录或仅导入所需源码。'
@@ -99,7 +163,7 @@ export function checkFolder(files, multi = false) {
     );
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw Error('同一目录已有同名文件。');
   if (names.some((n) => !validPath(n) || typeof files[n] !== 'string'))
-    throw Error('路径或文件名无效，请使用简短的 .c 和 .h 文件名。');
+    throw Error('路径或文件名无效，请使用简短的 .c、.h、.md、.txt、.json 或 .asm 文件名。');
   const keys = new Set(names.map((n) => n.toLowerCase()));
   for (let name of names) {
     while ((name = directory(name))) if (keys.has(name.toLowerCase())) throw Error('文件与子目录重名。');
@@ -142,7 +206,8 @@ function readGroup(items, title, whole, folder, multi = false) {
     throw Error('一个目录中有多个 .uvproj，请直接添加源码文件夹。');
   const manifest = !folder && !multi && configs[0];
   const target = manifest && xmlProject(decode(manifest.data).s);
-  const sources = items.filter((f) => /\.[ch]$/i.test(f.name));
+  const sources = items.filter((f) => isTextFile(f.name));
+  const images = items.filter((f) => isImageFile(f.name));
   const wanted = new Set();
   if (target) {
     for (const n of target.names.filter((n) => n.endsWith('.c'))) {
@@ -155,28 +220,51 @@ function readGroup(items, title, whole, folder, multi = false) {
   }
   const result = fresh();
   result.files = {};
+  const encodings = {};
   const maxBytes = multi ? 1048576 : 512000;
   let used = 0;
   for (const { name, data } of sources) {
     if (target && /\.c$/i.test(name) && !wanted.has(name)) continue;
     if (!validPath(name)) throw Error('请缩短文件名或去掉特殊符号 ' + name);
     const { s, gbk } = decode(data);
-    result.gbk ||= gbk;
+    if (gbk) {
+      result.gbk = true;
+      encodings[name] = 'gbk';
+    } else {
+      encodings[name] = 'utf-8';
+    }
     if (s.includes('\0') || s.length > 262144 || (used += s.length) > maxBytes)
-      throw Error('源码过大或包含二进制内容。');
+      throw Error('文件过大或包含二进制内容。');
     result.files[name] = s.replace(/\r\n?/g, '\n');
   }
+  if (images.length) {
+    const assets = {};
+    let assetBytes = 0;
+    for (const { name, data } of images) {
+      const mime = imageMime(name);
+      if (!mime || !safeAssetPath(name) || !data.length || data.length > MAX_ASSET_BYTES) continue;
+      if ((assetBytes += data.length) > MAX_ASSETS_TOTAL) continue;
+      assets[name] = 'data:' + mime + ';base64,' + base64(data);
+    }
+    if (Object.keys(assets).length) result.assets = assets;
+  }
   const names = Object.keys(result.files).sort();
-  if (!names.length) throw Error('请选择 .c、.h、源码文件夹、ZIP 或独立 HEX 文件。');
+  if (!names.length) throw Error('请选择支持的文件（.c/.h/.md/.txt/.json/.asm）、文件夹、ZIP 或 HEX 文件。');
+  if (Object.values(encodings).some((e) => e === 'gbk')) result.encodings = encodings;
   if (multi && configs.length) {
     result.manifests = [...new Set(configs.map((f) => directory(f.name)).filter((d) => !d || validDirPath(d)))];
   }
   checkFolder(result.files, multi);
-  result.name = safeTitle(
-    title || (manifest && basename(manifest.name).slice(0, -7)) || basename(names[0]).slice(0, -2),
-  );
+  const titleBase =
+    title ||
+    (manifest && basename(manifest.name).slice(0, -7)) ||
+    basename(names[0]).replace(/\.[^.]+$/, '');
+  result.name = safeTitle(titleBase);
   result.active =
-    names.find((f) => /^main\.c$/i.test(basename(f))) || names.find((f) => /\.c$/i.test(f)) || names[0];
+    names.find((f) => /^main\.c$/i.test(basename(f))) ||
+    names.find((f) => /\.c$/i.test(f)) ||
+    names.find((f) => isMarkdownFile(f)) ||
+    names[0];
   return { project: result, device: target?.chip, whole: whole || !!target };
 }
 export function readFolders(items, folder = false, wholeTree = false) {
@@ -195,10 +283,10 @@ export function readFolders(items, folder = false, wholeTree = false) {
     const extracted = unzipSync(items[0].data, {
       filenameDecoder: (b) => decode(b).s,
       filter: (f) => {
-        if (!/\.(c|h|uvproj)$/i.test(f.name) || /(^|[\\/])(__MACOSX|\.git|node_modules)[\\/]/.test(f.name))
+        if (!IMPORT_EXT_RE.test(f.name) || /(^|[\\/])(__MACOSX|\.git|node_modules)[\\/]/.test(f.name))
           return false;
         if (f.originalSize > 524288 || (bytes += f.originalSize) > 2097152 || ++count > MAX_IMPORT_FILES)
-          throw Error('ZIP 中源码过多。');
+          throw Error('ZIP 中文件过多或体积超限。');
         if (paths.has(f.name)) throw Error('压缩包内文件重复 ' + f.name);
         paths.add(f.name);
         return true;
@@ -208,7 +296,7 @@ export function readFolders(items, folder = false, wholeTree = false) {
   }
   const seen = new Set();
   items = items
-    .filter((f) => /\.(c|h|uvproj)$/i.test(f.name))
+    .filter((f) => IMPORT_EXT_RE.test(f.name))
     .map((f) => {
       const name = f.name.replace(/\\/g, '/').replace(/^(\.\/)+/, '');
       if (name.length > 420 || name.split('/').some((s) => !s || s === '..' || s === '.' || /[:\0]/.test(s)))
@@ -218,7 +306,7 @@ export function readFolders(items, folder = false, wholeTree = false) {
       return { name, data: f.data };
     });
   if (!items.length || items.length > MAX_IMPORT_FILES)
-    throw Error('请选择包含 .c 或 .h 的目录，最多 ' + MAX_IMPORT_FILES + ' 个相关文件。');
+    throw Error('请选择支持的文件或目录，最多 ' + MAX_IMPORT_FILES + ' 个相关文件。');
   const prefix = items[0].name.split('/')[0] + '/';
   if ((folder || zip) && items.every((f) => f.name.startsWith(prefix))) {
     if (folder) title = prefix.slice(0, -1);
@@ -238,9 +326,13 @@ export function readFolders(items, folder = false, wholeTree = false) {
   const mains = items.filter((f) => {
     if (!/\.c$/i.test(f.name) || manifests.some((r) => under(f.name, r))) return false;
     if (/^main\.c$/i.test(basename(f.name))) return true;
-    const body = new TextDecoder()
-      .decode(f.data)
-      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\]|\\.)*"/g, ' ');
+    let decoded = '';
+    try {
+      decoded = decode(f.data).s;
+    } catch {
+      return false;
+    }
+    const body = decoded.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\]|\\.)*"/g, ' ');
     return /\bmain\s*\(\s*(?:void\s*)?\)\s*\{/.test(body);
   });
   if (mains.length > 1 || roots.size) {
@@ -267,10 +359,10 @@ export function readFolders(items, folder = false, wholeTree = false) {
   }
   const output = [];
   for (const [root, group] of groups) {
-    if (!group.some((f) => /\.[ch]$/i.test(f.name))) continue;
+    if (!group.some((f) => isTextFile(f.name))) continue;
     output.push(readGroup(group, basename(root) || title, zip || folder, folder));
   }
-  if (!output.length) throw Error('目录中缺少 .c 或 .h 源文件。');
+  if (!output.length) throw Error('目录中缺少支持的文本或源码文件。');
   return output;
 }
 export function readProject(items) {
@@ -283,12 +375,13 @@ function projectXML(p, cap) {
     cap === 4096 ? 'AT89C51' : cap === 8192 ? 'AT89C52' : cap === 16384 ? 'STC89C54RD+' : 'STC89C58RD+';
   const vendor = cap > 8192 ? 'STC' : 'Atmel';
   const files = Object.keys(p.files)
+    .filter((n) => /\.(c|h|asm)$/i.test(n))
     .map(
       (n) =>
         '<File><FileName>' +
         basename(n) +
         '</FileName><FileType>' +
-        (/\.c$/i.test(n) ? 1 : 5) +
+        (/\.c$/i.test(n) ? 1 : /\.asm$/i.test(n) ? 2 : 5) +
         '</FileType><FilePath>.\\' +
         n.replaceAll('/', '\\') +
         '</FilePath></File>',
@@ -312,12 +405,22 @@ function projectXML(p, cap) {
     '</Files></Group></Groups></Target></Targets></Project>'
   );
 }
+function packAssets(target, assets, prefix = '') {
+  if (!assets || typeof assets !== 'object') return;
+  for (const [name, dataUrl] of Object.entries(assets)) {
+    if (!safeAssetPath(name) || typeof dataUrl !== 'string' || !SAFE_DATA_IMAGE_RE.test(dataUrl)) continue;
+    const comma = dataUrl.indexOf(',');
+    if (comma > 0) target[prefix + name] = decode64(dataUrl.slice(comma + 1));
+  }
+}
 export function archive(p, cap, hex, sourceOnly = false) {
   const files = {};
   for (const [name, text] of Object.entries(p.files))
-    files[name] = encode(text.replace(/\n/g, '\r\n'), p.gbk);
+    files[name] = encode(text.replace(/\n/g, '\r\n'), fileGbk(p, name, !!p.gbk));
+  packAssets(files, p.assets);
   if (sourceOnly) return zipSync(files, { level: 6 });
-  files[p.name + '.uvproj'] = utf(projectXML(p, cap));
+  if (Object.keys(p.files).some((n) => isSourceFile(n)))
+    files[p.name + '.uvproj'] = utf(projectXML(p, cap));
   if (hex) files['main.hex'] = utf(hex);
   return zipSync(files, { level: 6 });
 }
@@ -326,8 +429,10 @@ export function workspaceArchive(folders, capacity) {
   for (const p of folders) {
     const prefix = p.name + '/';
     for (const [name, text] of Object.entries(p.files))
-      files[prefix + name] = encode(text.replace(/\n/g, '\r\n'), p.gbk);
-    files[prefix + p.name + '.uvproj'] = utf(projectXML(p, capacity(p.chip)));
+      files[prefix + name] = encode(text.replace(/\n/g, '\r\n'), fileGbk(p, name, !!p.gbk));
+    packAssets(files, p.assets, prefix);
+    if (Object.keys(p.files).some((n) => isSourceFile(n)))
+      files[prefix + p.name + '.uvproj'] = utf(projectXML(p, capacity(p.chip)));
   }
   return zipSync(files, { level: 6 });
 }

@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, el, icon } from './ui.js';
-import { basename, checkFolder, validFolder, validDirPath, uniqueName, checkSpace } from './files.js';
+import {
+  basename,
+  fileExt,
+  checkFolder,
+  validFolder,
+  validDirPath,
+  uniqueName,
+  checkSpace,
+  safeAssets,
+  isSafeFileEncoding,
+} from './files.js';
 
 export const keyOf = (folder, file) => folder.name + '/' + file;
 const has = (folder, file) => Object.prototype.hasOwnProperty.call(folder.files, file);
@@ -151,6 +161,17 @@ export function decodeWorkspace(state, getChip) {
       }
       f.configs = clean;
     } else delete f.configs;
+    if (f.encodings && typeof f.encodings === 'object') {
+      const clean = {};
+      for (const [k, v] of Object.entries(f.encodings)) {
+        if (has(f, k) && isSafeFileEncoding(v)) clean[k] = v;
+      }
+      if (Object.keys(clean).length) f.encodings = clean;
+      else delete f.encodings;
+    } else delete f.encodings;
+    const cleanedAssets = safeAssets(f.assets);
+    if (cleanedAssets) f.assets = cleanedAssets;
+    else delete f.assets;
   }
   const tabs = Array.isArray(state.tabs)
     ? [...new Set(state.tabs.filter((k) => locate(folders, k)))]
@@ -195,8 +216,10 @@ function action(glyph, label, fn, cls = 'icon') {
   return b;
 }
 
+const EXT_BADGES = { c: 'C', h: 'H', md: 'M', txt: 'T', json: '{}', asm: 'A' };
 function suffix(file) {
-  return el('span', 'ext ' + file.slice(-1).toLowerCase(), file.slice(-1).toUpperCase());
+  const ext = fileExt(file);
+  return el('span', 'ext ' + ext, EXT_BADGES[ext] || ext.slice(0, 1).toUpperCase());
 }
 export function searchWorkspace(folders, query, mode = 'all', limit = 80) {
   const q = String(query || '').trim().toLowerCase();

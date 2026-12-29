@@ -118,7 +118,7 @@ let autoSave,
   parts = '',
   incoming = [],
   workerURL,
-  loadingNative = false,
+  draftWritable = false,
   fileHistory = createHistory(),
   histTargetKey = '',
   histSelectedId = '',
@@ -827,6 +827,12 @@ function schedule() {
   autoSave = setTimeout(() => persist(), 500);
 }
 function persist(show = false) {
+  if (!draftWritable) {
+    clearTimeout(autoSave);
+    text('state', '草稿未保存，请导出 ZIP');
+    if (show) toast('未能读取原草稿，已暂停保存。请先导出工作区 ZIP，再重启重试。');
+    return;
+  }
   dirty = false;
   if (show) {
     const toSnap = new Set(unsaved);
@@ -852,6 +858,8 @@ function prefs() {
 function recover(content) {
   if (started) return;
   started = true;
+  // An empty response is a new workspace. A failed or late read must never overwrite a draft.
+  draftWritable = content !== null;
   let first = project.active;
   let abnormalExit = false;
   if (content)
@@ -883,7 +891,7 @@ function recover(content) {
       ispPrefs = normalizeIspPrefs(null, project);
       ispExt = normalizeIspExt(null, null);
       fileHistory = createHistory();
-      toast('草稿无法读取，请导入备份。');
+      draftWritable = false;
     }
   else {
     ispPrefs = normalizeIspPrefs(null, project);
@@ -896,6 +904,11 @@ function recover(content) {
   if (first) selectFile(first, project, true);
   else drawFiles();
   log('SDCC 4.2.0  ·  MCS-51  ·  离线编译器就绪', 'ok');
+  if (!draftWritable) {
+    text('state', '草稿读取失败，已暂停保存');
+    toastError(Error('未能读取原草稿，已暂停保存。请先导出工作区 ZIP，再重启重试。'));
+    return;
+  }
   log(content ? '恢复工作区  ' + project.name : '已打开  ' + project.active + '    按 F7 编译');
   if (abnormalExit) {
     const msg = '检测到上次异常退出，已自动恢复 ' + unsaved.size + ' 个未保存文件的草稿。';
@@ -1198,7 +1211,8 @@ function closeTab(key) {
   tabs.splice(index, 1);
   if (hadUnsaved) {
     persist(false);
-    toast('「' + basename(key) + '」有未保存改动（已留存本地草稿，可随时重开或按 Ctrl+S 保存）');
+    if (draftWritable) toast('「' + basename(key) + '」有未保存改动（已留存本地草稿，可随时重开或按 Ctrl+S 保存）');
+    else toast('改动仅保留在本次会话，请导出工作区 ZIP。');
   }
   // Source and its undo history stay in the workspace.
   if (active === key) chooseNext(index);
@@ -2362,7 +2376,8 @@ function setupNative() {
   text('usb', '等待 CH340');
   text('usbNote', '自动识别串口');
   stage('等待连接', '使用 USB 数据线连接 CH340。');
-  loadingNative = post('ready');
+  draftWritable = false;
+  post('ready');
   update();
 }
 window.djReceive = (kind, a = '', b = '', n = '0') => {
@@ -2374,7 +2389,6 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       draftParts += a;
       break;
     case 'draft':
-      loadingNative = false;
       recover(draftParts + a);
       draftParts = '';
       break;
@@ -2497,7 +2511,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
         parts = '';
       }
       if (b === 'draft') text('state', '草稿未保存，请导出 ZIP');
-      if (b === 'ready') recover('');
+      if (b === 'ready') recover(null);
       toastError(Error(a));
       uart.receive(kind, a, b);
       break;
@@ -2950,8 +2964,10 @@ function offline() {
   if (native || started) return;
   let value = '';
   try {
-    value = localStorage.getItem('doujiang.ide.v2');
-  } catch {}
+    value = localStorage.getItem('doujiang.ide.v2') ?? '';
+  } catch {
+    value = null;
+  }
   recover(value);
   text('usb', '离线网页版');
   text('usbNote', '仅编辑、编译与导出');
@@ -2962,9 +2978,4 @@ function offline() {
 if (window.djDevice) setupNative();
 else if (location.protocol === 'file:' || location.protocol.startsWith('http')) offline();
 else setTimeout(() => (window.djDevice ? setupNative() : offline()), 650);
-setTimeout(() => {
-  if (!started) {
-    recover('');
-    if (loadingNative) toast('未能加载本地草稿，请重新启动应用。');
-  }
-}, 3000);
+setTimeout(() => recover(null), 3000);

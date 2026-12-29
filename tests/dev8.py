@@ -258,6 +258,31 @@ with sync_playwright() as pw:
     ctx.close()
     print('PASS serial parameter & preset persistence across restart without auto-send')
 
+    # The fallback editor may export, but must not overwrite an unread or late native draft.
+    for response in ["djReceive('error','读取草稿失败','ready')", "djReceive('draft','{')", ""]:
+        p = browser.new_page(offline=True)
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        p.add_init_script("""window.sent = [];
+          window.djDevice = { post(raw) {
+            const req = JSON.parse(raw);
+            sent.push(req);
+            if (req.op === 'ready') setTimeout(() => {""" + response + """}, 2);
+          }};""")
+        p.goto(URL)
+        wait(p, "document.querySelector('#state').textContent.includes('暂停保存')")
+        edit(p, '/* temporary edit */')
+        p.evaluate("body => djReceive('draft', body)", saved_draft)
+        p.wait_for_timeout(650)
+        p.click('#save')
+        assert p.locator('.tab.current.dirty').count() == 1
+        assert '未保存' in p.inner_text('#state')
+        assert not p.evaluate("sent.some(x => x.op === 'draft')")
+        p.click('#export')
+        p.click('#saveAll')
+        assert p.evaluate("sent.some(x => x.op === 'save' && x.name.endsWith('.zip'))")
+        p.close()
+    print('PASS read error, malformed and delayed drafts block overwrite but allow ZIP backup')
+
     # ===== PART 2: LOCAL FILE HISTORY, QUOTA SAFETY, MIGRATION & CRASH RECOVERY =====
     ctx2 = browser.new_context(offline=True, viewport={'width': 1280, 'height': 840})
     p = ctx2.new_page()
@@ -265,6 +290,10 @@ with sync_playwright() as pw:
     p.on('request', lambda r: errors.append(r.url) if r.url.startswith(('http:', 'https:')) else None)
     p.goto(URL)
     p.wait_for_selector('.cm-content')
+
+    # A missing localStorage key is a first launch, not an unreadable draft.
+    p.click('#save')
+    assert p.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2')).folders.length") == 1
 
     # 1. Legacy 2.0.0 draft migration (no fileHistory, no serialPrefs, no sessionClean)
     legacy = {

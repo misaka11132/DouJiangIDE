@@ -159,3 +159,38 @@ PASS overflow tree hit test and close confirmation at end of a 24-folder workspa
 PASS manual installation, clock hint, cancelled/failed/successful flash states, safe probe, later trigger and USB reset
 PASS serial record deletion survives redraw with traffic counts intact
 PASS 17 viewports, dock/drawer transitions and safe areas, serial full height
+
+---
+
+1.0.1-beta.1 综合验收与修复  |  com.doujiang.ide 1.0.0 (10000 基线)  |  2026-12-29
+
+环境说明
+- Node.js v24.12.0、Python 3.12、Playwright Chromium Headless Shell 1260、uCsim s51 0.6.4。
+- 当前 Linux 主机未安装 HarmonyOS Command Line Tools / DevEco Studio SDK（API 12/13）、hvigor、ohpm、Java 与 hdc，未执行无签名 assembleHap 构建，未访问任何签名材料。
+- 全部验证均为离线与模拟传输，未接触真实 USB / CH340 / STC 硬件。
+
+本次发现并修复的缺陷
+1. 编辑源码时 changed() 清空 buildDiags 后未立即刷新诊断视图，导致过期「编译」报错在防抖窗口（260 ms）内或无 Worker 环境下残留。已即时调用 syncEditorDiags() 与 renderProblems()。
+2. 异步编译完成时若已切换工程或修改源码，过期编译日志仍被写入新工程输出面板。已改为直接丢弃并提示重新编译。
+3. moveDir()/copyDir() 处理子目录时遗漏重写/复制 folder.encodings 与 folder.assets。已补齐。
+4. restoreRecent() 恢复同名工作区时未清理旧诊断与 baseline/lastAutoSnap 状态。已补齐。
+5. 编辑器「补分号」快速修复在含前导块注释（/* note */ x = 1）或字符串含 // 的行上会插错位置。已改为顺序词法扫描跳过字符串与块注释。
+6. 原生桥接 Index.ets 对 detect/flash 增加 entryMode=cold 且 coldVerified!==true 的兜底拦截，防止绕过 UI 盲动 DTR/RTS。
+
+全量回归与量化压力指标
+- web/build.mjs 重建 entry/src/main/resources/rawfile/index.html：2,192,960 bytes
+- scripts/check_repo.py --history：com.doujiang.ide 1.0.0 10000 与全部 7 个历史标签校验通过
+- npm --prefix tests test（run.cjs 56 / bridge.cjs 8 / compile.mjs / serial.mjs / dev4.mjs / dev5.mjs / dev6.mjs / dev7.cjs 12 / dev8.mjs 8）：全部 PASS
+- tests/beta1.mjs 量化结果：
+  - 8 层中文工作区 ZIP 往返（12 工程、300 文件、11,144 字符 -> 80,561 B）：总 200.3 ms（打包 118.5 ms、预览校验 65.2 ms、导入 14.1 ms、检索 0.8 ms）
+  - 10 个嵌套 main.c 工程范围隔离：2.4 ms（10 个独立 scope）
+  - 旧版草稿迁移 + 600 次历史快照 + 配额裁剪：71.6 ms（历史 262,032 / 262,144 B、309 条，裁剪后保留 980,000 字符工作区，总长 1,017,582）
+  - 离线中文诊断：6 个合法 C51 样本 0 误报，9/9 常见错误与未知回退准确映射（11.3 ms）
+  - 6 型号零擦写握手 + ZIP 安全拦截（穿越/反斜杠/文件目录重名）：622.1 ms
+- tests/beta1.py 浏览器量化与回归结果：
+  - 启动 2,871.3 ms；200 文件 6 层中文 ZIP 预览 101.8 ms、导入渲染 414.2 ms、懒加载 DOM 仅 9 个文件行、搜索 50.7 ms；首次离线编译 4,236.5 ms
+  - 串口暂停突发 520 帧（RX 1040 B，缓冲 520 帧，恢复后限 480 DOM 行）：17.5 ms；断连即停定时发送且不自动恢复；串口开启时 ISP 按钮禁用
+  - detail=0 精确选区命中 "LED"；编辑后过期编译报错即时清除；前导块注释补分号位置正确；子目录复制与移动均保留 GBK 编码记录
+- 其余 Playwright 套件（ui.py、workspace.py、features.py、dev4.py、dev6.py、dev7.py、dev8.py）：全部 PASS，无未捕获异常或外部请求
+- uCsim s51 0.6.4 软复位监听验证：5/5 PASS
+- Entry/isp/Hex.ts 与 Stc.ts 严格 tsc --noEmit 检查：0 错误

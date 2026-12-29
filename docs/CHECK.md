@@ -65,3 +65,9 @@
 ### 文件历史与异常退出恢复核对
 - [ ] **隔离、预览、备份与旧 HEX 失效**：在含两个同名 `main.c` 的工程中分别编辑编译，打开文件历史核对仅显示当前文件快照，切换「内容预览 / 与当前差异」；恢复旧版本后确认自动新增「恢复前备份」、编辑器内容切换且旧编译 HEX 立即失效（需重新编译方可导出或烧录）。
 - [ ] **重命名与异常退出恢复**：重命名文件后核对历史快照完整跟随；修改代码但不按保存，等待自动留存草稿后强制结束应用进程并重开，确认顶部出现异常退出恢复提示、未保存代码完好恢复且历史中自动留下「异常恢复」快照；按保存后再次重启确认提示条不再出现。
+
+## 1.0.1-beta.1 剩余缺口与真机验收风险
+
+- **原生构建缺口**：当前 Linux 验收机未安装 HarmonyOS Command Line Tools（API 12/13 SDK）、`hvigor`、`ohpm` 与 Java，且无 `oh_modules/`，未执行无签名 `assembleHap` 构建。须在已安装 DevEco Studio 或 HarmonyOS CLI（SDK 5.0.1 / API 13）的机器上运行 `assembleHap`，核对 `EntryAbility.ets` 对 `Want.parameters` 索引与数组遍历在严格 ArkTS 规则下是否编译通过。
+- **系统关联打开缺口**：`entry/src/main/module.json5` 已声明 `.c`/`.h`/`.txt`/`.json`/`.zip`/二进制 UTD，尚未单独声明 Markdown UTD（不同系统可能按 `general.plain-text` 或 `net.daringfireball.markdown` 分发），需在真机确认 `.md`「打开方式」。
+- **硬件与时序风险**：模拟器与离线测试无法替代真实 ArkWeb 触摸手柄手感、系统输入法、CH340 USB 拔插与切设备时序、DTR/RTS 高边断电电路、STC 引导程序实板降速、软复位首次/二次免按键烧录、折叠屏形态切换、强杀应用后草稿恢复以及 Keil 4 实机回导；所有烧录验收务必先执行零擦写检测并确认目标可覆盖。

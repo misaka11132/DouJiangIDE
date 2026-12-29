@@ -4,7 +4,7 @@
 
 DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
 
-用户已在 DevEco Studio 完成 1.0.1 开发预览的 HAP 构建，待签名。未提供本次构建的哈希值或最新警告明细。
+用户已在版本号更新前完成 HAP 构建，未提供该次构建的哈希值或警告明细。请在 DevEco Studio 重新构建，用 `python3 scripts/check_repo.py path/to/output.hap` 核对新包为 `com.doujiang.ide`、`1.0.1`、`10001`。
 
 此前的 Linux 命令行验证使用 HarmonyOS SDK 5.0.1.106 Beta3，目标 API 13，兼容 API 12。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
 

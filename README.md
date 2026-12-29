@@ -1,4 +1,4 @@
-# 豆浆IDE 1.0.0 · C51
+# 豆浆IDE 1.0.1 · C51
 
 在鸿蒙手机、平板和适配的电脑窗口中编辑 C51 源码，离线编译为 Intel HEX，通过 CH340 烧录或收发串口数据。
 
@@ -8,9 +8,9 @@
 
 **打开工程**　用 DevEco Studio 打开此仓库根目录。离线页面与编译器已包含在工程中。用自己的签名运行，先按检查表做无擦写检测。
 
-**1.0.1 开发预览**　用户已在 DevEco Studio 完成 HAP 构建，待签名。[本轮真机复验](docs/CHECK.md)共 16 项，15 项通过、0 项异常、1 项跳过、0 项未测。结果仅适用于本轮实测环境。C7 串口助手待补测，覆盖升级待验证。
+**1.0.1 开发预览**　用户在版本号更新前已完成 HAP 构建。新配置需在 DevEco Studio 重新构建并签名。[此前真机复验](docs/CHECK.md)共 16 项，15 项通过、0 项异常、1 项跳过、0 项未测。结果仅适用于当时的实测环境。C7 串口助手待补测，覆盖升级待验证。
 
-**版本与历史**　已上架版本为 1.0.0。当前开发分支沿用正式包名 `com.doujiang.ide` 与基线版本码 `10000`，升级版本码以发布前应用市场核对为准。`main` 和 `v1.0.0` 保留历史源码（`com.doujiang.stcisp` / `20101`）。从独立豆浆ISP 到豆浆IDE 的历史见[版本记录](CHANGELOG.md)与[发布说明](docs/RELEASE.md)。
+**版本与历史**　已上架版本为 `1.0.0`（`10000`）。开发分支沿用包名 `com.doujiang.ide`，版本为 `1.0.1`（`10001`）。`main` 和 `v1.0.0` 保留历史源码（`com.doujiang.stcisp` / `20101`）。从独立豆浆ISP 到豆浆IDE 的历史见[版本记录](CHANGELOG.md)与[发布说明](docs/RELEASE.md)。
 
 在仓库根目录执行以下命令可查看提交，并把独立的 ISP 工程检出到相邻目录，当前 IDE 工程保持不变。
 
@@ -118,4 +118,4 @@ git worktree add --detach ../DouISP-demo demo
 
 ## English
 
-DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. Open this directory in DevEco Studio and configure your own signing identity. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. The user built the HAP and reported that [15 of 16 checks passed](docs/CHECK.md) on their device. The serial terminal check was skipped. Signing and upgrade testing are pending. The original application code is available under GPL-3.0-or-later.
+DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. Open this directory in DevEco Studio and configure your own signing identity. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. Before the version change, the user built the HAP and reported that [15 of 16 checks passed](docs/CHECK.md) on their device. The serial terminal check was skipped. The new version needs a fresh build, signing and upgrade testing. The original application code is available under GPL-3.0-or-later.

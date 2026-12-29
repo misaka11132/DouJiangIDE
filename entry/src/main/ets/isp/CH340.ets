@@ -4,8 +4,12 @@ import { usbManager } from '@kit.BasicServicesKit';
 import { Link, waitMs, UART_RATES } from './Stc';
 
 export function findBridges(): usbManager.USBDevice[] {
-  return usbManager.getDevices().filter((d: usbManager.USBDevice) =>
-    d.vendorId === 0x1a86 && d.productId === 0x7523);
+  try {
+    return usbManager.getDevices().filter((d: usbManager.USBDevice) =>
+      d.vendorId === 0x1a86 && d.productId === 0x7523);
+  } catch (err) {
+    throw new Error('无法枚举 USB 设备，请检查 OTG 连接。');
+  }
 }
 
 export function usbLabel(): string {
@@ -32,7 +36,11 @@ export class CH340 implements Link {
     this.iface = iface;
     this.input = input;
     this.output = output;
-    this.pipe = usbManager.connectDevice(dev);
+    try {
+      this.pipe = usbManager.connectDevice(dev);
+    } catch (err) {
+      throw new Error('无法连接 CH340，请检查 USB 授权与连接。');
+    }
   }
 
   static async open(rate: number = 2400, dataBits: number = 8, parity: string = 'N', stopBits: number = 1, serial: boolean = false): Promise<CH340> {
@@ -40,9 +48,13 @@ export class CH340 implements Link {
     if (list.length === 0) throw new Error('未发现 CH340（1A86:7523）。请接入 OTG 数据线，并退出其他串口应用。');
     if (list.length > 1) throw new Error('发现多块 CH340。为防写错，请只接目标开发板。');
     const dev = list[0];
-    if (!usbManager.hasRight(dev.name) && !(await usbManager.requestRight(dev.name))) {
-      throw new Error('未获 USB 访问授权，请重试并允许连接。');
+    let allowed: boolean;
+    try {
+      allowed = usbManager.hasRight(dev.name) || await usbManager.requestRight(dev.name);
+    } catch (err) {
+      throw new Error('申请 USB 授权失败，请重新连接 CH340。');
     }
+    if (!allowed) throw new Error('未获 USB 访问授权，请重试并允许连接。');
     for (const cfg of dev.configs) {
       for (const iface of cfg.interfaces) {
         let input: usbManager.USBEndpoint | undefined;
@@ -77,8 +89,13 @@ export class CH340 implements Link {
       bmRequestType: size > 0 ? 0xc0 : 0x40, bRequest: request, wValue: value,
       wIndex: index, wLength: size, data: data
     };
-    const count = await usbManager.usbControlTransfer(this.pipe, args, 800);
-    if (count !== size) throw new Error('CH340 初始化失败 · USB ' + request.toString(16) + '，请重新插线。');
+    let count: number;
+    try {
+      count = await usbManager.usbControlTransfer(this.pipe, args, 800);
+    } catch (err) {
+      throw new Error('CH340 控制传输异常 · USB ' + request.toString(16) + '，请检查连接。');
+    }
+    if (count !== size) throw new Error('CH340 控制传输不完整 · USB ' + request.toString(16) + '，请重新插线。');
     return data;
   }
 
@@ -158,14 +175,24 @@ export class CH340 implements Link {
 
   async send(bytes: Uint8Array): Promise<void> {
     if (this.closed) throw new Error("串口已关闭。");
-    const n = await usbManager.bulkTransfer(this.pipe, this.output, bytes, 1500);
+    let n: number;
+    try {
+      n = await usbManager.bulkTransfer(this.pipe, this.output, bytes, 1500);
+    } catch (err) {
+      throw new Error('CH340 发送失败，请检查 USB 连接和供电。');
+    }
     if (n !== bytes.length) throw new Error('CH340 发送中断，检查 USB 数据线和供电。');
   }
 
   async receive(ms: number): Promise<Uint8Array> {
     const buf = new Uint8Array(this.input.maxPacketSize || 32);
     const start = Date.now();
-    const count = await usbManager.bulkTransfer(this.pipe, this.input, buf, ms);
+    let count: number;
+    try {
+      count = await usbManager.bulkTransfer(this.pipe, this.input, buf, ms);
+    } catch (err) {
+      throw new Error('CH340 接收失败，请检查 USB 连接和供电。');
+    }
     if (count > 0) return buf.slice(0, count);
     // Some host drivers report a read timeout as -1. Check attachment
     // separately; the caller enforces a finite deadline on every command.
@@ -185,12 +212,12 @@ export class CH340 implements Link {
     try {
       if (this.claimed) usbManager.releaseInterface(this.pipe, this.iface);
     } catch (_) {
-      // The board may already have been unplugged.
+      console.warn('CH340 接口释放失败，将继续关闭 USB 连接。');
     }
     try {
       usbManager.closePipe(this.pipe);
     } catch (_) {
-      // The system also tears down the pipe on physical removal.
+      console.warn('CH340 连接关闭失败，请检查设备是否已移除。');
     }
   }
 }

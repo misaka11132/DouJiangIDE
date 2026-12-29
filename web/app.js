@@ -28,6 +28,7 @@ import {
   starter,
   IMPORT_EXT_RE,
   isSourceFile,
+  isMarkdownFile,
   fileGbk,
   compileFiles,
   inspectZip,
@@ -69,6 +70,7 @@ import {
   drawSearchResults,
 } from './workspace.js';
 import { startEditor } from './editor.js';
+import { renderMarkdown } from './markdown.js';
 import { initSerial } from './serial.js';
 import { CHIPS, BOOT_RATES, ISP_RATES, getChip } from '../entry/src/main/ets/isp/Stc.ts';
 import { parseHex } from '../entry/src/main/ets/isp/Hex.ts';
@@ -82,6 +84,8 @@ let project = fresh(),
   active = '',
   activeScope = '',
   scopeMode = 'auto',
+  mdMode = 'edit',
+  mdTimer = null,
   native = false,
   started = false,
   reading = false,
@@ -144,6 +148,10 @@ const editor = startEditor(
     project.files[project.active] = s;
     unsaved.add(active);
     syncDirtyMarks();
+    if (isMarkdownFile(project.active) && mdMode !== 'edit') {
+      clearTimeout(mdTimer);
+      mdTimer = setTimeout(syncMarkdownView, 80);
+    }
     changed();
   },
   (l, c) => text('pos', '行 ' + l + '，列 ' + c),
@@ -637,6 +645,42 @@ function runWorkspaceSearch() {
   $('files').hidden = true;
   resBox.hidden = false;
 }
+function syncMarkdownView() {
+  const isMd = !!active && isMarkdownFile(project.active);
+  const modeBar = $('mdModes');
+  const pane = $('sourcePane');
+  const preview = $('mdPreview');
+  if (!modeBar || !pane || !preview) return;
+  modeBar.hidden = !isMd;
+  if (!isMd) {
+    pane.hidden = !active;
+    $('editor').hidden = !active;
+    preview.hidden = true;
+    pane.classList.remove('mdSplit', 'mdPreviewOnly');
+    return;
+  }
+  pane.hidden = false;
+  for (const b of modeBar.querySelectorAll('button[data-md]'))
+    b.setAttribute('aria-pressed', String(b.dataset.md === mdMode));
+  const showEdit = mdMode !== 'preview';
+  const showPrev = mdMode !== 'edit';
+  $('editor').hidden = !showEdit;
+  preview.hidden = !showPrev;
+  pane.classList.toggle('mdSplit', mdMode === 'split');
+  pane.classList.toggle('mdPreviewOnly', mdMode === 'preview');
+  if (showPrev) {
+    renderMarkdown(preview, project.files[project.active] || '', {
+      file: project.active,
+      assets: project.assets,
+      onOpenLink: (targetPath) => {
+        const hit = Object.keys(project.files).find((k) => k.toLowerCase() === targetPath.toLowerCase());
+        if (hit) selectFile(hit, project);
+        else toast('工作区未找到链接文件：' + targetPath);
+      },
+    });
+  }
+  if (showEdit) editor.resize();
+}
 function drawFiles() {
   hideTreeMenu();
   drawScopeSelect();
@@ -661,8 +705,8 @@ function drawFiles() {
   });
   if ($('wsQuery')?.value.trim()) runWorkspaceSearch();
   $('empty').hidden = !!active;
-  $('editor').hidden = !active;
-  $('touchKeys').hidden = !active;
+  $('touchKeys').hidden = !active || (isMarkdownFile(project.active) && mdMode === 'preview');
+  syncMarkdownView();
   if (!active) text('pos', '');
   syncDirtyMarks();
   update();
@@ -1988,6 +2032,13 @@ on('about', async () => {
   );
   if (a) ask(label, unpack('notices'), '关闭');
 });
+for (const b of document.querySelectorAll('#mdModes button[data-md]')) {
+  b.onclick = () => {
+    mdMode = b.dataset.md;
+    $('touchKeys').hidden = !active || (isMarkdownFile(project.active) && mdMode === 'preview');
+    syncMarkdownView();
+  };
+}
 for (const b of document.querySelectorAll('[data-key]')) {
   b.onpointerdown = (e) => e.preventDefault();
   b.onclick = () => editor.type(b.dataset.key);

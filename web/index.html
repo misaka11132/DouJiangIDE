@@ -79,9 +79,9 @@
     <div id="leftGrip" class="split" role="separator" tabindex="0" aria-label="工作区宽度" aria-orientation="vertical"></div>
     <article>
       <section id="source">
-        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><div id="mdModes" hidden aria-label="Markdown 视图"><button type="button" data-md="edit" aria-pressed="true">编辑</button><button type="button" data-md="split" aria-pressed="false">分栏</button><button type="button" data-md="preview" aria-pressed="false">预览</button></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
         <div id="empty" hidden><i data-i="FilePlus2"></i><b>没有打开的标签</b><span>已关闭的文件仍保留在工作区</span><div><button id="showFiles" class="secondary">浏览文件</button><button id="reopen" class="subtle">重新打开</button></div></div>
-        <div id="editor"></div>
+        <div id="sourcePane"><div id="editor"></div><div id="mdPreview" hidden aria-label="Markdown 预览"></div></div>
         <div id="touchKeys"><button data-key="tab" title="补全或缩进">⇥</button><button data-key="complete" title="补全列表">ƒ</button><button data-key="deleteLines" title="删除选中行">⌫</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
       </section>
       <section id="bottom">

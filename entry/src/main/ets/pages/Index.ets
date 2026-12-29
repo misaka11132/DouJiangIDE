@@ -4,7 +4,17 @@ import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { util } from '@kit.ArkTS';
 import { CH340, usbLabel } from '../isp/CH340';
-import { selectDocuments, selectFolder, saveDocument, loadDraft, saveDraft } from '../isp/Documents';
+import {
+  selectDocuments,
+  selectFolder,
+  saveDocument,
+  shareDocument,
+  readSharedUris,
+  hasIncomingUris,
+  takeIncomingUris,
+  loadDraft,
+  saveDraft,
+} from '../isp/Documents';
 import { Programmer, getChip, waitMs } from '../isp/Stc';
 import { parseHex, HexImage } from '../isp/Hex';
 
@@ -43,6 +53,7 @@ struct Index {
   private occupied: string = '';
   private documents: boolean = false;
   private pending: boolean = false;
+  private draftLoaded: boolean = false;
   private task: Programmer | undefined = undefined;
   private uart: CH340 | undefined = undefined;
   private session: number = 0;
@@ -134,6 +145,7 @@ struct Index {
   onPageShow(): void {
     this.foreground = true;
     this.refresh();
+    if (this.draftLoaded) setTimeout(() => { this.flushIncoming(); }, 0);
   }
 
   aboutToDisappear(): void {
@@ -155,6 +167,31 @@ struct Index {
     this.task?.cancel(); // Ignored after erase has begun.
   }
 
+  private async flushIncoming(): Promise<void> {
+    if (!this.live || !this.foreground || !this.draftLoaded || !hasIncomingUris()) return;
+    if (this.documents || this.pending || this.occupied === 'isp') {
+      this.emit('error', '正在执行其他操作，外部文件已暂存，请完成后重试。', 'open');
+      return;
+    }
+    const uris = takeIncomingUris();
+    if (!uris.length) return;
+    this.documents = true;
+    try {
+      const files = await readSharedUris(uris);
+      for (const doc of files) {
+        for (let i = 0; i < doc.body.length; i += 48000) {
+          this.emit('part', doc.body.slice(i, i + 48000));
+        }
+        this.emit('file', doc.name);
+      }
+      if (files.length) this.emit('opened', 'external');
+    } catch (err) {
+      this.emit('error', (err as Error).message || '无法打开外部文件。', 'open');
+    } finally {
+      this.documents = false;
+    }
+  }
+
   private async handle(raw: string): Promise<void> {
     let op = '';
     try {
@@ -171,6 +208,8 @@ struct Index {
           this.emit('draftPart', draft.slice(i, i + 32000));
         }
         this.emit('draft');
+        this.draftLoaded = true;
+        setTimeout(() => { this.flushIncoming(); }, 0);
         return;
       }
       if (!this.live) return;
@@ -197,7 +236,7 @@ struct Index {
         return;
       }
       if (this.documents || this.pending || this.occupied === 'isp') throw new Error('请等待当前操作完成。');
-      if (op === 'open' || op === 'folder' || op === 'save') {
+      if (op === 'open' || op === 'folder' || op === 'save' || op === 'share') {
         this.documents = true;
         try {
           if (op === 'open' || op === 'folder') {
@@ -210,6 +249,9 @@ struct Index {
               this.emit('file', doc.name);
             }
             this.emit('opened', op);
+          } else if (op === 'share') {
+            const mode = await shareDocument(this.contextOfPage(), req.name, req.body);
+            this.emit('shared', mode, req.name);
           } else {
             const saved = await saveDocument(this.contextOfPage(), req.name, req.body);
             this.emit('export', saved ? req.name : '');

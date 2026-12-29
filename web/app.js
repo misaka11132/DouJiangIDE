@@ -1238,6 +1238,16 @@ function write(name, data) {
     toastError(e);
   }
 }
+function shareSource() {
+  if (!active) return toast('请先打开要分享的文件。');
+  if (!native) return toast('当前环境不支持系统分享，请使用导出功能保存文件。');
+  try {
+    const data = encode(project.files[project.active].replace(/\n/g, '\r\n'), fileGbk(project, project.active, activeConfig().gbk));
+    post('share', { name: basename(project.active), body: base64(data) });
+  } catch (e) {
+    toastError(e);
+  }
+}
 function exportSource() {
   try {
     write(
@@ -1359,7 +1369,7 @@ function renderZipPreview(info) {
   }
   box.hidden = false;
 }
-async function importFiles(items, folder = false, wholeTree = false) {
+async function importFiles(items, folder = false, wholeTree = false, external = false) {
   if (!items.length) return;
   if (isp || buildTask) return toast('请等待当前操作结束后重新打开。');
   try {
@@ -1397,14 +1407,16 @@ async function importFiles(items, folder = false, wholeTree = false) {
       Object.keys(project.files).length === 1 &&
       project.files['main.c'] === starter &&
       project.name === 'C51_Project';
-    if (!preExtracted && !folder && (!bare || (!r.whole && !Object.keys(p.files).some((n) => /\.c$/i.test(n))))) {
+    if (!preExtracted && !folder && (external || !bare || (!r.whole && !Object.keys(p.files).some((n) => /\.c$/i.test(n))))) {
       const choice = await ask(
-        '导入 ' + p.name + (records.length > 1 ? ' 等 ' + records.length + ' 个目录' : ''),
-        '新目录将单独编译，已有草稿保持不变。' +
-          (!r.whole ? '也可把选中的文件合并到 ' + project.name + '。' : ''),
+        (external ? '打开外部文件 · ' : '导入 ') + p.name + (records.length > 1 ? ' 等 ' + records.length + ' 个目录' : ''),
+        (external ? '来自系统打开方式或第三方分享。' : '') +
+          '新目录将单独隔离，已有工程和未保存草稿保持不变。' +
+          (unsaved.size > 0 ? '\n当前有 ' + unsaved.size + ' 个未保存文件，不会被覆盖。' : '') +
+          (!r.whole && !external ? '也可把选中的文件合并到 ' + project.name + '。' : ''),
         '添加到工作区',
         null,
-        r.whole ? null : '并入当前目录',
+        r.whole || external ? null : '并入当前目录',
       );
       if (!choice || isp || buildTask) return;
       if (choice === 'alt') {
@@ -1560,6 +1572,7 @@ function update() {
   const hasC = active && Object.keys(scopeFiles(project, activeScope)).some((f) => /\.c$/i.test(f));
   $('build').disabled = isp || (!hasC && !buildTask);
   $('saveSource').disabled = !active;
+  $('shareSource').disabled = !active;
   $('find').disabled = $('search').disabled = !active || isp;
   $('flash').hidden = !native;
   $('entryStep').disabled = $('useClock').disabled = isp || !!buildTask;
@@ -1816,10 +1829,14 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       reading = false;
       const whole = openingWholeTree;
       openingWholeTree = false;
-      importFiles(incoming, a === 'folder', whole);
+      importFiles(incoming, a === 'folder', whole, a === 'external');
       incoming = [];
       break;
     }
+    case 'shared':
+      if (a === 'system') toast('已打开系统分享 · ' + b);
+      else if (a === 'saved') toast('当前设备不支持系统分享，已改为本地保存 · ' + b);
+      break;
     case 'export':
       if (a) toast('已导出 ' + a);
       break;
@@ -2000,6 +2017,7 @@ on('pickHex', () => openFiles(true));
 on('save', () => persist(true));
 on('exportHex', exportHex);
 on('saveSource', exportSource);
+on('shareSource', shareSource);
 on('saveZip', () => exportArchive());
 on('saveDir', () => exportArchive(true));
 on('add', () => newFile());

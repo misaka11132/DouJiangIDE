@@ -5,6 +5,38 @@ import { util } from '@kit.ArkTS';
 
 const b64 = new util.Base64Helper();
 const limit: number = 2 * 1024 * 1024;
+const imageLimit: number = 262144;
+const openExtRe: RegExp = /\.(c|h|md|txt|json|asm|uvproj|zip|hex|ihx)$/i;
+const folderExtRe: RegExp = /\.(c|h|md|txt|json|asm|uvproj|png|jpe?g|gif|webp|bmp)$/i;
+const imageExtRe: RegExp = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const safeExportNameRe: RegExp = /^[\w\u3400-\u9fff()+（）][\w \u3400-\u9fff()+（）.-]{0,70}\.(c|h|md|txt|json|asm|hex|zip)$/i;
+const incomingQueue: string[] = [];
+
+export function queueIncomingUris(uris: string[]): void {
+  for (const raw of uris) {
+    if (incomingQueue.length >= 16) break;
+    if (typeof raw !== 'string' || raw.length > 2048) continue;
+    if (!/^(file|content|datashare):\/\//i.test(raw)) continue;
+    if (!incomingQueue.includes(raw)) incomingQueue.push(raw);
+  }
+}
+
+export function hasIncomingUris(): boolean {
+  return incomingQueue.length > 0;
+}
+
+export function takeIncomingUris(): string[] {
+  return incomingQueue.splice(0, incomingQueue.length);
+}
+
+function shareMime(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.zip')) return 'application/zip';
+  if (lower.endsWith('.json')) return 'application/json';
+  if (lower.endsWith('.md')) return 'text/markdown';
+  if (lower.endsWith('.hex')) return 'application/octet-stream';
+  return 'text/plain';
+}
 
 export class Document {
   name: string;
@@ -34,13 +66,14 @@ class FolderImport {
       if (info.isSymbolicLink()) continue;
       if (info.isDirectory()) {
         await this.scan(child, prefix + '/' + name, depth + 1);
-      } else if (info.isFile() && /\.(c|h|uvproj)$/i.test(name)) {
-        if (this.files.length >= 384) throw new Error('一次最多导入 384 个源码、头文件和工程描述。');
+      } else if (info.isFile() && folderExtRe.test(name)) {
+        if (this.files.length >= 384) throw new Error('一次最多导入 384 个文件。');
         const file = await fs.open(child, fs.OpenMode.READ_ONLY);
         try {
           const size = (await fs.stat(file.fd)).size;
+          const cap = imageExtRe.test(name) ? imageLimit : 524288;
           this.total += size;
-          if (size < 0 || size > 524288 || this.total > limit) throw new Error('文件过大，请仅导入所需源码，合计不超过 2 MiB。');
+          if (size < 0 || size > cap || this.total > limit) throw new Error('文件过大，请仅导入所需文件，合计不超过 2 MiB。');
           const data = new ArrayBuffer(size);
           if (size && await fs.read(file.fd, data) !== size) throw new Error('读取不完整，请下载到本地后重试。');
           this.files.push(new Document(prefix + '/' + name, new Uint8Array(data)));
@@ -71,8 +104,33 @@ export async function selectFolder(ctx: common.UIAbilityContext): Promise<Docume
   } catch (err) {
     throw new Error(((err as Error).message || '无法读取所选文件夹') + ' 也可将目录压成 ZIP 后打开。');
   }
-  if (!batch.files.length) throw new Error('所选文件夹中未找到 .c 或 .h 文件。');
+  if (!batch.files.length) throw new Error('所选文件夹中未找到支持的源码或文档文件。');
   return batch.files;
+}
+
+export async function readSharedUris(uris: string[]): Promise<Document[]> {
+  const result: Document[] = [];
+  let total = 0;
+  for (const uri of uris.slice(0, 16)) {
+    if (typeof uri !== 'string' || !/^(file|content|datashare):\/\//i.test(uri)) {
+      throw new Error('外部文件 URI 不受支持。');
+    }
+    const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    try {
+      if (!openExtRe.test(file.name)) {
+        throw new Error('不支持的文件类型：' + file.name + '。支持 C、H、MD、TXT、JSON、ASM、UVPROJ、ZIP、HEX。');
+      }
+      const size = (await fs.stat(file.fd)).size;
+      total += size;
+      if (size < 0 || total > limit) throw new Error('外部文件过大，一次导入上限为 2 MiB。');
+      const data = new ArrayBuffer(size);
+      if (size && await fs.read(file.fd, data) !== size) throw new Error('外部文件读取不完整，请下载到本地后重试。');
+      result.push(new Document(file.name, new Uint8Array(data)));
+    } finally {
+      await fs.close(file);
+    }
+  }
+  return result;
 }
 
 export async function selectDocuments(ctx: common.UIAbilityContext): Promise<Document[]> {
@@ -84,7 +142,7 @@ export async function selectDocuments(ctx: common.UIAbilityContext): Promise<Doc
   for (const uri of paths) {
     const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
     try {
-      if (!/\.(c|h|uvproj|zip|hex|ihx)$/i.test(file.name)) throw new Error('请选择 C、H、UVPROJ、ZIP 或 HEX 文件。');
+      if (!openExtRe.test(file.name)) throw new Error('请选择 C、H、MD、TXT、JSON、ASM、UVPROJ、ZIP 或 HEX 文件。');
       const size = (await fs.stat(file.fd)).size;
       total += size;
       if (size < 0 || total > limit) throw new Error('一次导入上限为 2 MiB。');
@@ -99,7 +157,7 @@ export async function selectDocuments(ctx: common.UIAbilityContext): Promise<Doc
 }
 
 export async function saveDocument(ctx: common.UIAbilityContext, name: string, body: string): Promise<boolean> {
-  if (!/^[\w\u3400-\u9fff][\w \u3400-\u9fff.-]{0,70}\.(c|h|hex|zip)$/i.test(name)) throw new Error('导出文件名无效。');
+  if (!safeExportNameRe.test(name)) throw new Error('导出文件名无效。');
   const bytes = b64.decodeSync(body);
   if (bytes.length > limit) throw new Error('导出文件上限为 2 MiB。');
   const options = new picker.DocumentSaveOptions();
@@ -115,6 +173,39 @@ export async function saveDocument(ctx: common.UIAbilityContext, name: string, b
   } finally {
     await fs.close(file);
   }
+}
+
+export async function shareDocument(ctx: common.UIAbilityContext, name: string, body: string): Promise<string> {
+  if (!safeExportNameRe.test(name)) throw new Error('分享文件名无效。');
+  const bytes = b64.decodeSync(body);
+  if (bytes.length > limit) throw new Error('分享文件上限为 2 MiB。');
+  try {
+    if (typeof ctx.startAbility === 'function' && ctx.cacheDir) {
+      const dir = ctx.cacheDir + '/share';
+      try { fs.mkdirSync(dir); } catch (_) {}
+      const target = dir + '/' + name;
+      const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        if (bytes.length && fs.writeSync(file.fd, bytes.slice().buffer) !== bytes.length) {
+          throw new Error('分享临时文件未写完整。');
+        }
+      } finally {
+        fs.closeSync(file);
+      }
+      const uri = fileUri.getUriFromPath(target);
+      await ctx.startAbility({
+        action: 'ohos.want.action.sendData',
+        uri,
+        type: shareMime(name),
+        flags: 1, // FLAG_AUTH_READ_URI_PERMISSION
+      });
+      return 'system';
+    }
+  } catch (_) {
+    // Gracefully fall back to local save picker when system share is unavailable.
+  }
+  const saved = await saveDocument(ctx, name, body);
+  return saved ? 'saved' : '';
 }
 
 // Never accept a path from Web content. One atomic, sandbox-private recovery copy.

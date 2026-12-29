@@ -342,11 +342,14 @@ struct Index {
       });
       this.task = task;
       await task.run(image);
+      this.emit('ispDiagnostic', task.diagnostic());
       this.emit('target', task.detectedProfile, task.acknowledged ? 'ack' : '');
       this.emit('targetInfo', JSON.stringify(task.result()));
     } catch (err) {
       const detail = (err as Error).message || '检查 USB 连接及供电。';
-      this.emit('error', detail + (this.task?.writing ?
+      const stage = this.task?.failStage || '连接 CH340';
+      this.emit('ispDiagnostic', this.task?.diagnostic() || '连接 CH340 失败，未进入握手。');
+      this.emit('error', stage + ' · ' + detail + (this.task?.writing ?
         ' 原程序可能不完整，请检查连接后重新烧录。' : ''), 'isp');
     } finally {
       port?.close();

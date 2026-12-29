@@ -215,6 +215,11 @@ test('CH340 coldStart sends active-low RTS# pulse and always restores safe idle 
     [0xa4, 0xffbf, 0], // DTR#=HIGH, RTS#=LOW -> cut power on compatible circuit
     [0xa4, 0xffff, 0], // DTR#=HIGH, RTS#=HIGH -> restore power
   ]);
+  kit.usbManager.usbControlTransfer = async (_p, f) => {
+    if (f.bRequest === 0xa4 && f.wValue === 0xffff) throw Error('USB restore failed');
+    return f.wLength;
+  };
+  await assert.rejects(port.coldStart(100), /控制线已恢复/);
   port.close();
   assert.equal(release, 1);
   assert.equal(close, 1);
@@ -284,6 +289,34 @@ test('smart mode on unknown board never pulses coldStart', async () => {
   assert.equal(p.result().entryMode, 'manual');
 });
 
+test('cold-start rejects missing permission and failed recovery before sync or erase', async () => {
+  const b = new SimBoard();
+  const make = (coldVerified) => new S.Programmer(b, () => {}, 0xf002, 2400, 2400, false, '', false, {
+    entryMode: 'cold', coldVerified,
+  });
+  await assert.rejects(make(false).run(image), /未确认/);
+  assert.equal(b.coldPulses, 0);
+  b.coldStart = async () => { throw Error('invalid /private/adapter'); };
+  b.safeLines = async () => { throw Error('restore failed'); };
+  const p = make(true);
+  await assert.rejects(p.run(image), /restore failed/);
+  assert.match(p.diagnostic(), /控制线恢复失败/);
+  assert.doesNotMatch(p.diagnostic(), /private|adapter/);
+  assert.equal(b.erased, false);
+  assert.equal(b.commands.length, 0);
+});
+
+test('mismatched detect cannot verify automatic restart for selected chip', async () => {
+  const b = new SimBoard({ status: makeStatus(12, 11059200, 0xf001) });
+  const p = new S.Programmer(b, () => {}, 0xf002, 2400, 2400, false, '', false, {
+    entryMode: 'cold', coldVerified: true,
+  });
+  await p.run();
+  assert.equal(p.result().coldOk, false);
+  assert.match(p.diagnostic(), /已识别 F001/);
+  assert.equal(b.erased, false);
+});
+
 test('cold-start timeout reports fallback and never erases while restoring safe lines', async () => {
   const saved = Date.now;
   let now = 0;
@@ -300,6 +333,8 @@ test('cold-start timeout reports fallback and never erases while restoring safe 
     assert.ok(b.safeRestored >= 1);
     assert.equal(events.some((s) => s.includes('未收到自动冷启动应答')), true);
     assert.equal(p.result().coldOk, false);
+    assert.match(p.diagnostic(), /已转手动等待/);
+    assert.match(p.diagnostic(), /收到 0 B/);
   } finally {
     Date.now = saved;
   }
@@ -447,6 +482,9 @@ test('native Index bridge rejects key mode, shows DTR/RTS confirm, and emits tar
   dialog.secondaryButton.action();
   for (let i = 0; i < 120 && page.occupied !== ''; i++) await S.waitMs(15);
   assert.equal(coldCalls, 1);
+  const report = events.find(e => e[0] === 'ispDiagnostic')[1];
+  assert.match(report, /已识别 F002/);
+  assert.ok(!report.includes(opt.name) && !report.includes(opt.body));
   const infoEvt = events.find((e) => e[0] === 'targetInfo');
   assert.ok(infoEvt);
   const parsed = JSON.parse(infoEvt[1]);

@@ -131,6 +131,7 @@ let font = 16,
   installed = false,
   coldConfirmed = false,
   coldSessionOk = false,
+  ispDiagnostic = '',
   detected = '',
   transfer = null,
   draftParts = '';
@@ -2333,6 +2334,8 @@ function program(write, probe = false) {
     return;
   }
   right();
+  $('copyIsp').hidden = true;
+  ispDiagnostic = '';
   const { mode, useSoft, coldVerified } = effectiveEntryMode();
   if (!probe && mode === 'cold' && !coldVerified) {
     toast('请先勾选「已确认兼容 DTR/RTS 断电电路」，未知设备不会自动操作控制线。');
@@ -2408,6 +2411,10 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       if (transfer?.probe && b === 'ack') installed = true;
       modeUI();
       break;
+    case 'ispDiagnostic':
+      ispDiagnostic = a;
+      $('copyIsp').hidden = !a;
+      break;
     case 'targetInfo':
       try {
         const info = JSON.parse(a);
@@ -2425,7 +2432,10 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
             coldOk: info.coldOk === true || (info.entryMode !== 'cold' && prev.coldOk === true),
             updatedAt: Date.now(),
           };
-          if (info.entryMode === 'cold' && info.coldOk === true) coldSessionOk = true;
+          if (info.entryMode === 'cold') {
+            coldSessionOk = info.coldOk === true && info.verified === true && +info.id === project.chip;
+            if (!coldSessionOk) coldConfirmed = false;
+          }
           const fb = info.fallbackCount ? ' · 降速 ' + info.fallbackCount + ' 次' : '';
           log('已记住设备参数  ' + (info.name || key) + ' · ' + (info.rate || 2400) + ' bps' + (info.clockMode ? ' · ' + info.clockMode : '') + fb, 'ok');
           schedule();
@@ -2437,7 +2447,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     case 'usb':
       uart?.onUsbChange(a);
-      if (!isp && !a.includes('已接入') && (installed || detected || coldConfirmed || coldSessionOk)) {
+      if (!a.includes('已接入') && (installed || detected || coldConfirmed || coldSessionOk)) {
         installed = false;
         detected = '';
         coldConfirmed = false;
@@ -2490,8 +2500,13 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       break;
     case 'error': {
       if (['isp', 'flash', 'detect'].includes(b)) {
+        const transferMode = transfer?.entryMode;
         isp = false;
         transfer = null;
+        if (transferMode === 'cold') {
+          coldConfirmed = coldSessionOk = false;
+          modeUI();
+        }
         stage('操作中止', a, 0, true);
         update();
       }
@@ -2562,6 +2577,7 @@ $('editor').addEventListener(
 
 $('chip').onchange = () => {
   const next = +$('chip').value;
+  coldConfirmed = coldSessionOk = false;
   ispPrefs.chip = next;
   if (next !== 0xf002) ispPrefs.soft = '';
   project.chip = ispPrefs.chip;
@@ -2606,11 +2622,12 @@ $('ispMode').onchange = () => {
 };
 $('coldConfirm').onchange = () => {
   coldConfirmed = $('coldConfirm').checked;
+  if (!coldConfirmed) coldSessionOk = false;
   modeUI();
 };
 on('clearMemo', () => {
   delete ispExt.devices[chipKey(project.chip)];
-  coldSessionOk = false;
+  coldConfirmed = coldSessionOk = false;
   schedule();
   modeUI();
   toast('已清除该型号的通信参数记忆');
@@ -2814,24 +2831,29 @@ on('probCopy', async () => {
     if (probShowEn && (d.raw || d.en) && (d.raw || d.en) !== d.zh) parts.push('  原文：' + (d.raw || d.en));
     return parts.join('\n');
   });
-  const payload = lines.join('\n');
+  await copyReport(lines.join('\n'), '已复制 ' + items.length + ' 条问题');
+});
+on('copyIsp', () => copyReport(ispDiagnostic, '已复制脱敏诊断'));
+async function copyReport(payload, message) {
+  if (!payload) return;
   try {
     await navigator.clipboard.writeText(payload);
-    toast('已复制 ' + items.length + ' 条问题');
+    toast(message);
   } catch {
+    const ta = el('textarea', '');
     try {
-      const ta = el('textarea', '');
       ta.value = payload;
       document.body.append(ta);
       ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      toast('已复制 ' + items.length + ' 条问题');
+      if (!document.execCommand('copy')) throw Error();
+      toast(message);
     } catch {
-      toast('复制失败，请手动选择复制。');
+      ask('请手动选择复制', payload, '关闭');
+    } finally {
+      ta.remove();
     }
   }
-});
+}
 on('smaller', () => {
   font = Math.max(12, font - 1);
   prefs();

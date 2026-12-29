@@ -61,6 +61,7 @@ with sync_playwright() as pw:
     wait(p, "document.querySelector('#usb').textContent.includes('CH340')")
 
     # 1. Default smart mode + autoRate + disabled key reset
+    assert p.is_hidden('#coldConfirmLine')
     assert p.input_value('#ispMode') == 'smart'
     assert p.input_value('#rate') == '0'
     assert p.locator('#ispMode option[value="key"]').is_disabled()
@@ -87,6 +88,16 @@ with sync_playwright() as pw:
     assert '曾验证冷启动' in p.inner_text('#deviceMemoText')
     print('PASS cold-start safety gate and verified device memo')
 
+    p.uncheck('#coldConfirm')
+    p.click('#detect')
+    assert p.evaluate("sent.filter(x=>x.op==='detect').length") == 1
+    p.check('#coldConfirm')
+    p.evaluate('''() => {
+      Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => window.report = value}})
+      djReceive('ispDiagnostic', '冷启动 · 同步发送 20 次 · 收到 0 B')
+    }''')
+    p.click('#copyIsp')
+    assert p.evaluate('window.report') == '冷启动 · 同步发送 20 次 · 收到 0 B'
     # 3. Compile-and-flash (cold mode does not inject soft listener)
     p.click('#flash')
     wait(p, "sent.filter(x=>x.op==='flash').length >= 1")

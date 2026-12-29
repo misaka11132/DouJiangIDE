@@ -186,7 +186,7 @@
           <p id="softHelp" hidden></p>
           <button class="subtle" id="testSoft" hidden><i data-i="ScanLine"></i>验证软复位</button>
         </div>
-        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
+        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片 · 不擦写</button>
       </div>
       <section class="firmware">
         <h3>程序文件</h3>
@@ -195,7 +195,7 @@
         <div id="fwSize"></div></div>
         <div class="firmBtns"><button class="subtle" id="pickHex"><i data-i="FolderOpen"></i>载入 HEX</button></div>
       </section>
-      <section id="ispStatus"><div><b id="stage">等待连接</b><span id="percent"></span></div><div class="meter"><div id="progress"></div></div><p id="detail">使用 USB 数据线连接 CH340。</p><button class="subtle" id="cancel" hidden>取消等待</button></section>
+      <section id="ispStatus"><div><b id="stage">等待连接</b><span id="percent"></span></div><div class="meter"><div id="progress"></div></div><p id="detail">使用 USB 数据线连接 CH340。</p><button class="linkBtn" id="copyIsp" hidden>复制脱敏诊断</button><button class="subtle" id="cancel" hidden>取消等待</button></section>
       <button id="burn" class="primary"><i data-i="Zap"></i>开始烧录</button>
     </aside>
   </main>

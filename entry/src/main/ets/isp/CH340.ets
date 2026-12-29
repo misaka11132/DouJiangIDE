@@ -135,8 +135,12 @@ export class CH340 implements Link {
 
   async safeLines(): Promise<void> {
     if (this.closed || !this.linesTouched) return;
-    await this.control(0xa4, 0xffff, 0);
-    this.linesTouched = false;
+    try {
+      await this.control(0xa4, 0xffff, 0);
+      this.linesTouched = false;
+    } catch (err) {
+      throw new Error('无法确认控制线已恢复空闲，请检查 USB 连接与单片机供电。');
+    }
   }
 
   // High-side power-cut pulse for compatible DTR#/RTS# circuits:
@@ -148,7 +152,7 @@ export class CH340 implements Link {
       await this.setModemLines(false, true);
       await waitMs(hold);
     } finally {
-      await this.safeLines().catch(() => {});
+      await this.safeLines();
     }
   }
 

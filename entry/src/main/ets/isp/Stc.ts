@@ -253,6 +253,10 @@ export class Programmer {
   private pulseMs: number;
   private coldTested: boolean = false;
   private coldFallback: boolean = false;
+  private syncSent: number = 0;
+  private syncReceived: number = 0;
+  private syncStarted: number = 0;
+  private syncElapsed: number = 0;
   detectedProfile: string = '';
   detectedId: number = 0;
   detectedVersion: string = '';
@@ -309,13 +313,26 @@ export class Programmer {
       boot: this.negotiatedBoot,
       rate: this.negotiatedRate,
       entryMode: this.usedEntryMode,
-      coldOk: this.usedEntryMode === 'cold' && !this.coldFallback && this.verified,
+      coldOk: this.usedEntryMode === 'cold' && !this.coldFallback && this.verified && this.detectedId === this.expected.id,
       fallbackCount: this.fallbackCount,
       ack: this.acknowledged,
       verified: this.verified,
       totalBlocks: this.totalBlocks,
       verifiedBlocks: this.verifiedBlocks,
     };
+  }
+
+  // Only protocol counters and controlled labels. No USB identifiers, paths, payloads or raw exceptions.
+  diagnostic(): string {
+    const elapsed = this.syncElapsed || (this.syncStarted ? Date.now() - this.syncStarted : 0);
+    const cold = this.usedEntryMode === 'cold'
+      ? ' · RTS# 低脉冲设定 ' + this.pulseMs + ' ms' + (this.coldFallback ? ' · 已转手动等待' : '') : '';
+    return this.expected.name + ' · ' + this.usedEntryMode + cold +
+      '\n阶段 ' + (this.failStage || (this.verified ? '完成' : this.step)) +
+      ' · 握手 ' + this.boot + ' bps · ' + elapsed + ' ms · 同步发送 ' + this.syncSent +
+      ' 次 · 收到 ' + this.syncReceived + ' B · ' + (this.detectedId ? '已识别 ' + hex(this.detectedId) : '无有效引导帧') +
+      '\n下载' + (this.autoRate ? '自动' : '指定') + ' · 起始请求 ' + this.rate +
+      ' bps · 降速 ' + this.fallbackCount + ' 次 · 已确认 ' + this.verifiedBlocks + '/' + this.totalBlocks + ' 块';
   }
 
   cancel(): void {
@@ -336,6 +353,7 @@ export class Programmer {
   private async sync(): Promise<Target> {
     this.check();
     if (this.usedEntryMode === 'cold') {
+      if (!this.coldVerified) throw new Error('未确认兼容 DTR/RTS 断电电路，未操作控制线。');
       if (typeof this.io.coldStart !== 'function') {
         throw new Error('当前连接不支持 DTR/RTS 控制线操作，未擦写。请改用软复位或手动重新上电。');
       }
@@ -343,14 +361,9 @@ export class Programmer {
       this.report('执行 DTR/RTS 自动冷启动', '仅适用于兼容断电电路，正在发送短断电脉冲（' + this.pulseMs + ' ms）。未擦写。', 2);
       this.check();
       this.coldTested = true;
-      try {
-        await this.io.coldStart(this.pulseMs);
-      } catch (err) {
-        if (this.io.safeLines) await this.io.safeLines().catch(() => {});
-        throw err;
-      }
+      await this.io.coldStart(this.pulseMs);
       this.check();
-      this.report('等待 STC 引导应答', '已恢复供电，正在探测 ' + this.boot + ' bps 握手帧。', 3);
+      this.step = '等待 STC 引导应答';
     } else if (this.soft) {
       this.step = '软复位连接';
       this.report('尝试串口软复位', this.probe ? '只验证免按键进入 ISP，请勿手动重启。不会擦写。' : '已请求监听程序复位，请保持供电。', 2);
@@ -367,6 +380,7 @@ export class Programmer {
       this.report('请将单片机断电再上电', '25 秒内重启 C51 电源。保持 CH340 和 USB 连接，无需按复位键。', 3);
     }
     const began = Date.now();
+    this.syncStarted = began;
     const deadline = began + (this.probe ? 2500 : (this.usedEntryMode === 'cold' ? 10000 : 25000));
     let marker = false;
     let inFrame = false;
@@ -387,8 +401,14 @@ export class Programmer {
           '已切换为手动等待。现在关、开一次单片机电源，保持 CH340 连接。', 3);
         this.check();
       }
-      if (!this.rx.pending()) await this.io.send(pulse);
+      if (!this.rx.pending()) {
+        await this.io.send(pulse);
+        this.syncSent++;
+        if (this.usedEntryMode === 'cold' && this.syncSent === 1)
+          this.report(this.step, '已发出恢复供电指令，正在以 ' + this.boot + ' bps 探测引导帧。', 3);
+      }
       const chunk = await this.io.receive(32);
+      this.syncReceived += chunk.length;
       // Only accept the optional marker in the preamble. Keep the bytes in the
       // regular parser so a split or coalesced STC frame is never truncated.
       if (this.soft && !inFrame && !this.acknowledged) {
@@ -407,6 +427,7 @@ export class Programmer {
       const status = this.rx.take(true, false);
       if (status !== undefined) {
         this.check();
+        this.syncElapsed = Date.now() - began;
         return new Target(status, this.boot);
       }
       if (this.rx.pending()) {
@@ -419,7 +440,9 @@ export class Programmer {
       }
     }
     if (this.usedEntryMode === 'cold') {
-      throw new Error('DTR/RTS 自动冷启动未等到 STC 应答，未擦写。请确认兼容断电电路、跳帽短接且无外设倒灌，或改用手动重新上电。');
+      const reason = this.syncReceived ? '收到数据但无有效引导帧，请核对晶振、串口接线与握手速率。' :
+        '串口未收到数据，请检查兼容断电电路、跳帽和外设倒灌。';
+      throw new Error('DTR/RTS 自动冷启动未等到 STC 应答，未擦写。' + reason + '可改用手动重新上电只检测。');
     }
     if (this.acknowledged) throw new Error('收到监听应答，但未等到 STC 握手帧。请检查 ISP 设置或手动重上电。未擦写。');
     if (this.probe) throw new Error('未等到 STC 握手帧。确认已写入含监听的固件，检查时钟与串口占用。验证未擦写。');
@@ -529,7 +552,12 @@ export class Programmer {
       throw err;
     } finally {
       if (this.coldTested && this.io.safeLines) {
-        await this.io.safeLines().catch(() => {});
+        try {
+          await this.io.safeLines();
+        } catch (err) {
+          this.failStage = '控制线恢复失败';
+          throw err;
+        }
       }
     }
   }
@@ -542,6 +570,7 @@ export class Programmer {
     }
     if (image && image.bytes.length > this.expected.capacity) throw new Error('文件超过所选芯片容量，未擦写。');
     const target = await this.sync();
+    this.step = '核对型号和时钟';
     this.detectedProfile = target.clockProfile();
     this.detectedId = target.id;
     this.detectedVersion = target.version;
@@ -568,7 +597,7 @@ export class Programmer {
         this.report(this.acknowledged ? '监听与 ISP 验证通过，未擦写' : '已进入 ISP，未擦写',
           (this.acknowledged ? '' : '未见监听标记，旧版固件也可能如此。') + this.detail + rateNote, 100);
       } else {
-        this.report(this.usedEntryMode === 'cold' && !this.coldFallback ? '检测与冷启动通过，未擦写' : '检测通过，未擦写',
+        this.report(this.result().coldOk ? '检测与冷启动通过，未擦写' : '检测通过，未擦写',
           this.detail + rateNote, 100);
       }
       return;

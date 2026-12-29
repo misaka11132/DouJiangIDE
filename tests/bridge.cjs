@@ -305,6 +305,39 @@ async function until(ok) {
   mockFiles.set('file://ext/bad.exe', { name: 'bad.exe', data: Buffer.from('MZ'), closed: 0 });
   await assert.rejects(documents.readSharedUris(['file://ext/bad.exe']), /不支持/);
   assert.equal(mockFiles.get('file://ext/bad.exe').closed, 1);
+  // EntryAbility Want URI capture across string, array, mixed array, null/undefined and non-string params
+  const queuedBatches = [];
+  const abilityMod = load('entryability/EntryAbility.ets', {
+    '@kit.AbilityKit': { AbilityConstant: {}, UIAbility: class {}, Want: {} },
+    '@kit.ArkUI': { window: {} },
+    '../isp/Documents': { queueIncomingUris: (list) => queuedBatches.push(list) },
+  });
+  const ability = new abilityMod.default();
+  ability.onCreate({}, {});
+  ability.onCreate({ uri: '', parameters: { 'ability.params.stream': '', 'ohos.aafwk.param.stream': null } }, {});
+  ability.onCreate({ parameters: { 'ability.params.stream': 42, 'ohos.aafwk.param.stream': { bad: true } } }, {});
+  ability.onCreate({ parameters: { 'ability.params.stream': true } }, {});
+  assert.equal(queuedBatches.length, 0);
+  ability.onCreate(
+    {
+      uri: 'file://ext/main.c',
+      parameters: {
+        'ability.params.stream': ['file://ext/a.h', 123, true, null, undefined, {}, '', 'content://ext/b.md'],
+        'ohos.aafwk.param.stream': 'datashare://ext/c.hex',
+      },
+    },
+    {},
+  );
+  ability.onNewWant({ parameters: { 'ability.params.stream': 'file://ext/single.txt' } }, {});
+  ability.onNewWant(
+    { parameters: { 'ohos.aafwk.param.stream': ['file://ext/x.zip', 0, false, 'file://ext/y.asm'] } },
+    {},
+  );
+  assert.deepEqual(queuedBatches, [
+    ['file://ext/main.c', 'file://ext/a.h', 'content://ext/b.md', 'datashare://ext/c.hex'],
+    ['file://ext/single.txt'],
+    ['file://ext/x.zip', 'file://ext/y.asm'],
+  ]);
   console.log('PASS dev.4 share fallback, filename guard and external URI open isolation');
   page.aboutToDisappear();
   assert.deepEqual(Object.keys(listeners), []);

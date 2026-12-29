@@ -8,7 +8,9 @@
 
 **打开工程**　用 DevEco Studio 打开此仓库根目录。离线页面与编译器已包含在工程中。用自己的签名运行，先按检查表做无擦写检测。
 
-**版本与历史**　`main` 从豆浆ISP 的 `demo` 延续到豆浆IDE。`v1.0.0` 历史标签保留原包名 `com.doujiang.stcisp` 与版本码 `20101`；当前开发分支已对齐正式上架包名 `com.doujiang.ide` 与已核实基线版本码 `10000`（正式升级版本码以发布前应用市场核对为准）。构建和离线回归已通过，真机仍待复测。历史按留存源码和修改脚本重建，详见[版本记录](CHANGELOG.md)与[发布说明](docs/RELEASE.md)。
+**1.0.1 开发预览**　用户已在 DevEco Studio 完成 HAP 构建，待签名。[本轮真机复验](docs/CHECK.md)共 16 项，15 项通过、0 项异常、1 项跳过、0 项未测。结果仅适用于本轮实测环境。C7 串口助手待补测，覆盖升级待验证。
+
+**版本与历史**　已上架版本为 1.0.0。当前开发分支沿用正式包名 `com.doujiang.ide` 与基线版本码 `10000`，升级版本码以发布前应用市场核对为准。`main` 和 `v1.0.0` 保留历史源码（`com.doujiang.stcisp` / `20101`）。从独立豆浆ISP 到豆浆IDE 的历史见[版本记录](CHANGELOG.md)与[发布说明](docs/RELEASE.md)。
 
 在仓库根目录执行以下命令可查看提交，并把独立的 ISP 工程检出到相邻目录，当前 IDE 工程保持不变。
 
@@ -70,7 +72,7 @@ git worktree add --detach ../DouISP-demo demo
 
 启用后，编译器只在本次编译的中间代码里加入初始化和接收中断，不改用户源文件。导出的 HEX 含该功能，在 Keil 中编译未改动的源码不会带上它。固件以 2400 8N1 接收八字节指令，完整匹配后先发 A5 5A 作为诊断标记，再把 0x60 写入 ISP_CONTR，由芯片自带的 ISP 程序继续处理。固定指令没有身份认证，仅建议在可信、独占的串口连线上做实训。请勿在生产固件上启用。
 
-参考宏晶 [STC89C51RC 系列指南第 35 页](https://stcmicro.com/datasheet/STC89C51RC-cn.pdf#page=35)的热启动复位说明和[第 170 页](https://stcmicro.com/datasheet/STC89C51RC-cn.pdf#page=170)的定时器 2 波特率公式。当前测试覆盖 8052 模拟器中的串口接收及寄存器写入，STC 实物引导程序和 USB 时序仍待验证。
+参考宏晶 [STC89C51RC 系列指南第 35 页](https://stcmicro.com/datasheet/STC89C51RC-cn.pdf#page=35)的热启动复位说明和[第 170 页](https://stcmicro.com/datasheet/STC89C51RC-cn.pdf#page=170)的定时器 2 波特率公式。软复位监听已在 8052 模拟器中验证串口接收及寄存器写入。软复位后再次免按键烧录仍需在实板上单独验证。
 
 ## 编译器
 
@@ -91,7 +93,7 @@ git worktree add --detach ../DouISP-demo demo
 | STC89C54RD+ | F104 | 16 KiB |
 | STC89C58RD+ | F108 | 32 KiB |
 
-这些是协议配置，六种型号均有模拟通信测试。上一版的硬件反馈仅覆盖 STC89C52RC 和 CH340，本版尚未实机烧录。不同后缀可能共享同一协议 ID，请核对芯片丝印。保留原有引导协议限制，宽校验帧仅接受 F002 的 7.2.5C 分支。F051、STC12、STC15、STC8、AT89 系列等不能用本版 ISP 写入。
+这些是协议配置，六种型号均有模拟通信测试。本轮实板烧录与再次启动通过，其他硬件组合仍需单独验证。不同后缀可能共享同一协议 ID，请核对芯片丝印。保留原有引导协议限制，宽校验帧仅接受 F002 的 7.2.5C 分支。F051、STC12、STC15、STC8、AT89 系列等不能用本版 ISP 写入。
 
 - 自动选择唯一的 1A86:7523。握手、ISP 下载与串口助手分别设置波特率。若连接不稳先试 2400 / 2400。切速失败、未知型号、型号不符、校验失败或超出容量均阻止继续擦写。
 - 在「串口助手」选择串口参数后打开。发送和接收分别支持 HEX、UTF-8、GBK。默认 HEX 加「不追加」输入 00 01 会发送两个字节 0x00、0x01。没有预设设备命令。TX 表示发送，RX 表示接收。可选时间戳、定时发送、自动滚动和结束符。每条不超过 512 字节，显示保留最近 480 帧。
@@ -103,7 +105,7 @@ git worktree add --detach ../DouISP-demo demo
 
 先在本机为项目配置自己的鸿蒙调试签名，选中测试设备后运行。包名与旧版相同，同签名安装可能替换旧版，签名不一致可能导致安装失败。上课前请保留已验证的可用版本。请妥善保管以前的工程与签名材料。
 
-本次产物未签名，未上传应用市场或 GitHub。发布需在自己的环境使用正确的发布签名，按实际功能更新商店名称、介绍、截图和隐私说明。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
+1.0.1 尚未发布。发布需在自己的环境使用正确的发布签名，按实际功能更新商店名称、介绍、截图和隐私说明。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
 
 - [开发路线图（1.0.1 / 1.0.2）](docs/ROADMAP.md)
 - [发布与上架核对说明](docs/RELEASE.md)
@@ -116,4 +118,4 @@ git worktree add --detach ../DouISP-demo demo
 
 ## English
 
-DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. Open this directory in DevEco Studio and configure your own signing identity. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. This development build still needs on-device validation. The original application code is available under GPL-3.0-or-later.
+DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. Open this directory in DevEco Studio and configure your own signing identity. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. The user built the HAP and reported that [15 of 16 checks passed](docs/CHECK.md) on their device. The serial terminal check was skipped. Signing and upgrade testing are pending. The original application code is available under GPL-3.0-or-later.

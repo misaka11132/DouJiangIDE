@@ -4,7 +4,9 @@
 
 DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
 
-本次在 Linux 的 HarmonyOS 命令行环境中验证，目标 API 13，兼容 API 12，SDK 为 5.0.1.106 Beta3。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
+用户已在 DevEco Studio 完成 1.0.1 开发预览的 HAP 构建，待签名。未提供本次构建的哈希值或最新警告明细。
+
+此前的 Linux 命令行验证使用 HarmonyOS SDK 5.0.1.106 Beta3，目标 API 13，兼容 API 12。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
 
 ~~~sh
 node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p buildMode=release clean assembleApp --no-daemon
@@ -85,7 +87,7 @@ python3 tests/softisp.py soft.hex
 - dev4.py、dev6.py、dev7.py、dev8.py 分别检查文档与 ZIP、诊断、ISP、串口与草稿。beta1.mjs 和 beta1.py 覆盖大型工作区及跨功能回归。
 - softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器可以检查新应答字节与寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
-测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
+历次离线回归见[测试记录](../tests/RESULTS.txt)。[本轮真机复验](CHECK.md)仅覆盖实测环境，C7 串口助手和覆盖升级仍待验证。
 
 ## 核对版本和仓库
 

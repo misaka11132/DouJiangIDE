@@ -305,6 +305,38 @@ function buildTreeIndex(folder) {
   return { dirs, files };
 }
 
+function rowMenu(row, title, open) {
+  const more = action('MoreHorizontal', title, () => open(more), 'icon moreAction');
+  row.append(more);
+  let timer, held = false;
+  const cancel = () => clearTimeout(timer);
+  const reveal = () => {
+    cancel();
+    held = true;
+    open(more);
+  };
+  row.onpointerdown = (e) => {
+    cancel();
+    held = false;
+    if (e.pointerType === 'touch') timer = setTimeout(reveal, 520);
+  };
+  row.onpointerup = row.onpointercancel = row.onpointerleave = cancel;
+  row.addEventListener('touchend', (e) => {
+    if (held && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  row.oncontextmenu = (e) => {
+    e.preventDefault();
+    if (!held) reveal();
+  };
+  row.addEventListener('click', (e) => {
+    if (held && e.detail) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    held = false;
+  }, true);
+}
+
 function branch(node, folder, path, index, view, depth, detected) {
   const key = keyOf(folder, path);
   const isRoot = depth === 0;
@@ -343,30 +375,11 @@ function branch(node, folder, path, index, view, depth, detected) {
   } else if (isScopeRoot) {
     toggle.title = scopeKeyOf(folder, path) + ' · 当前编译范围';
   }
-  toggle.append(icon('FolderOpen'), label);
-  if (isScopeRoot) toggle.append(el('span', 'scopeTag', view.scopeMode === 'manual' ? '手动编译' : '编译'));
+  if (!isRoot && !isScopeRoot) toggle.title = key;
+  toggle.append(label);
+  if (isScopeRoot) toggle.append(el('span', 'scopeTag', view.scopeMode === 'manual' ? '锁定' : '编译'));
   row.append(toggle);
-  if (view.pinScope && (!isScopeRoot || view.scopeMode === 'manual')) {
-    const tip = isScopeRoot ? '恢复自动识别项目' : '设为当前编译项目 ' + scopeKeyOf(folder, path);
-    row.append(
-      action(
-        'Target',
-        tip,
-        () => view.pinScope(folder, isScopeRoot ? null : path),
-        'icon pinScope' + (isScopeRoot ? ' pinned' : ''),
-      ),
-    );
-  }
-  if (view.dirMenu) {
-    const openMenu = (e) => {
-      e.preventDefault();
-      view.dirMenu(folder, path, e);
-    };
-    row.oncontextmenu = openMenu;
-    row.append(action('MoreHorizontal', '目录操作 ' + caption, openMenu, 'icon moreAction'));
-  }
-  if (isRoot)
-    row.append(action('X', '移出工作区 ' + folder.name, () => view.remove(folder), 'icon removeFolder'));
+  rowMenu(row, '目录操作 ' + caption, (trigger) => view.dirMenu(folder, path, trigger));
 
   function populate() {
     if (kids.dataset.loaded === '1') return;
@@ -390,19 +403,7 @@ function branch(node, folder, path, index, view, depth, detected) {
       if (view.unsaved?.has(fkey)) button.append(el('span', 'dirtyMark', '*'));
       button.onclick = () => view.select(name, folder);
       line.append(button);
-      if (isCurrentFolder)
-        line.append(
-          action('Pencil', '重命名 ' + name, () => view.rename(name, folder)),
-          action('Trash2', '删除 ' + name, () => view.deleteFile(name, folder)),
-        );
-      if (view.fileMenu) {
-        const openMenu = (e) => {
-          e.preventDefault();
-          view.fileMenu(folder, name, e);
-        };
-        line.oncontextmenu = openMenu;
-        line.append(action('MoreHorizontal', '文件操作 ' + name, openMenu, 'icon moreAction'));
-      }
+      rowMenu(line, '文件操作 ' + name, (trigger) => view.fileMenu(folder, name, trigger));
       kids.append(line);
     }
   }

@@ -46,7 +46,7 @@ with sync_playwright() as w, TemporaryDirectory() as tmp:
         ("boot.asm", "ORG 0000H\n; 启动代码\nSJMP $\nEND\n"),
         ("说明(1).md", "# 实验标题\n\n| 左 | 中 | 右 |\n| --- | :---: | ---: |\n| a | b | c |\n\n```c\n// comment\nvoid main(void) { return; }\n```\n"),
     ]:
-        p.click("#add")
+        p.click('#wsMore');p.click("#add")
         p.fill("#answer", fname)
         p.click("#choices .primary")
         edit(p, body)
@@ -209,7 +209,7 @@ with sync_playwright() as w, TemporaryDirectory() as tmp:
     assert p2.evaluate("window.sent.some(x => x.op === 'share' && x.name === 'main.c')")
     print("PASS simulated HarmonyOS external open protects unsaved draft & isolates project, share fallback toast")
 
-    p2.click('#openSide')
+    p2.click('#wsMore');p2.click('#openSide')
     assert p2.evaluate("sent.some(x => x.op === 'open' && x.zipOnly === true)")
     p2.evaluate("""data => {
         djReceive('part',data);djReceive('file','示例.ZIP');djReceive('opened','open')

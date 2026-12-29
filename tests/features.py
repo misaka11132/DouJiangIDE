@@ -175,7 +175,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     # 6) Cursor & scroll memory across tab switch and reload
     tall='\n'.join(f'/* line {i} */' for i in range(1, 140))+'\n#include <reg52.h>\nvoid main(void){while(1){}}\n'
     edit(tall)
-    p.click('#add');p.fill('#answer','extra.h');p.click('#choices .primary')
+    p.click('#wsMore');p.click('#add');p.fill('#answer','extra.h');p.click('#choices .primary')
     p.click('.tabName[title$="/main.c"]')
     p.evaluate("""() => {
         const sc = document.querySelector('.cm-scroller');
@@ -191,7 +191,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.inner_text('#pos')==pos_before and abs(p.evaluate("document.querySelector('.cm-scroller').scrollTop")-scroll_before)<40
     menu('save');p.reload();p.wait_for_selector('.cm-content');p.wait_for_timeout(120)
     assert p.inner_text('#pos')==pos_before and abs(p.evaluate("document.querySelector('.cm-scroller').scrollTop")-scroll_before)<60
-    p.click('.tabName[title$="/extra.h"]');p.click('.file.active [title^="删除"]');p.click('#choices .primary')
+    p.click('.tabName[title$="/extra.h"]');p.click('.file.active .moreAction');p.click('#treeMenu button:has-text("删除文件")');p.click('#choices .primary')
     edit(code);compile()
     print('PASS precise char/detail=0/cross-line selection, context menu, find/replace, IME and cursor/scroll memory')
     menu('theme')
@@ -215,13 +215,15 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     k.press('Control+Shift+s');assert p.is_visible('#exports');k.press('Escape')
     assert not p.is_visible('#exports')
     print('PASS three modes, five accents, export menu, directory export contains sources only')
+    if not p.is_visible('#language'):p.click('#config summary')
+    assert p.is_visible('#language')
     p.click('#config summary')
-    for grip,dx in [('leftGrip',60),('rightGrip',-48)]:
+    for grip,dx in [('leftGrip',90),('rightGrip',-48)]:
         r=p.locator('#'+grip).bounding_box()
         drag(r['x']+2,r['y']+170,r['x']+2+dx,r['y']+170)
     assert p.locator('#tree').bounding_box()['width']>264
     assert p.locator('#inspector').bounding_box()['width']>308
-    menu('hideTree');menu('hideRight');menu('save')
+    menu('wsMore');menu('hideTree');menu('hideRight');menu('save')
     p.reload();p.wait_for_selector('.cm-content')
     assert p.get_attribute('html','data-palette')=='system' and p.get_attribute('html','data-accent')=='blue'
     for node,btn in [('tree','treeBtn'),('inspector','rightBtn')]:
@@ -249,9 +251,9 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(ws))
     p.reload();p.wait_for_selector('#title')
     for n in [0,9,23]:
-        btn=p.locator('.removeFolder').nth(n);btn.scroll_into_view_if_needed()
+        btn=p.locator('.folderRoot .moreAction').nth(n);btn.scroll_into_view_if_needed()
         assert btn.evaluate("""e=>{let r=e.getBoundingClientRect(),a=document.getElementById('files').getBoundingClientRect();return r.right<a.right-14 && e.contains(document.elementFromPoint(r.right-4,r.top+r.height/2))}""")
-    btn.click();assert p.is_visible('#veil');k.press('Escape')
+    btn.click();p.click('#treeMenu button:has-text("移出工作区")');assert p.is_visible('#veil');k.press('Escape')
     ws['folders'][0]['files']={'main.c':code,'other.h':'void delay_from_header(unsigned int ticks);','other.c':'static void delay_hidden(void) {}'}
     ws['folders'][1]['files']={'main.c':'void delay_unrelated(void) {}'}
     p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(ws))

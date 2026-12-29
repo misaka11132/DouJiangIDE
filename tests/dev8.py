@@ -287,7 +287,7 @@ with sync_playwright() as pw:
     print('PASS legacy 2.0.0 draft migrates cleanly without false crash banner')
 
     # 2. Create second project with same filename main.c -> verify strict isolation
-    p.click('#newProject')
+    p.click('#wsMore');p.click('#newProject')
     p.fill('#answer', 'ProjB')
     p.click('#choices .primary')
     wait(p, "document.querySelector('#title').textContent === 'ProjB'")
@@ -343,7 +343,7 @@ with sync_playwright() as pw:
 
     # 3. Rename ProjA/main.c -> ProjA/led_app.c and verify history migrates
     p.click('.fileName[title="ProjA/main.c"]')
-    p.locator('.file[data-key="ProjA/main.c"] button[title^="重命名"]').click()
+    p.click('.file[data-key="ProjA/main.c"] .moreAction');p.click('#treeMenu button:has-text("重命名文件")')
     p.fill('#answer', 'led_app.c')
     p.click('#choices .primary')
     wait(p, "document.querySelector('.file[data-key=\"ProjA/led_app.c\"]') !== null")

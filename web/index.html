@@ -48,34 +48,39 @@
     <div id="colors" role="group" aria-label="主题色"></div>
   </div>
   <div id="optionMenu" class="fly" role="listbox" hidden></div>
+  <div id="workspaceMenu" class="fly" hidden aria-label="工作区操作">
+    <button id="foldersBtn"><i data-i="FolderOpen"></i>打开文件夹<i data-i="ChevronRight"></i></button>
+    <button id="openSide"><i data-i="FolderArchive"></i>导入 ZIP</button>
+    <button id="recentBtn"><i data-i="History"></i>最近工作区<i data-i="ChevronRight"></i></button>
+    <hr>
+    <button id="newProject"><i data-i="FolderPlus"></i>新建文件夹</button>
+    <button id="add"><i data-i="FilePlus2"></i>新建文件</button>
+    <button id="scopeBtn"><i data-i="Target"></i>编译项目<i data-i="ChevronRight"></i></button>
+    <hr>
+    <button id="foldAll"><i data-i="Layers"></i>折叠全部</button>
+    <button id="hideTree"><i data-i="PanelLeft"></i>收起工作区</button>
+  </div>
+  <div id="foldersMenu" class="fly" hidden aria-label="打开文件夹">
+    <button id="openFolder"><i data-i="FolderOpen"></i>按项目拆分导入</button>
+    <button id="openWorkspace"><i data-i="Layers"></i>保留完整目录树</button>
+  </div>
+  <select id="scopeSelect" hidden title="编译项目"></select>
   <div id="recentMenu" class="fly" hidden aria-label="最近工作区"></div>
   <div id="treeMenu" class="fly" role="menu" hidden aria-label="文件与目录操作"></div>
   <main>
     <div id="shade"></div>
     <aside id="tree">
       <div class="sectionHead"><strong>工作区</strong><div class="grow"></div>
-        <button id="recentBtn" class="icon" title="最近工作区" aria-expanded="false" aria-controls="recentMenu"><i data-i="History"></i></button>
-        <button id="newProject" class="icon" title="新建文件夹"><i data-i="FolderPlus"></i></button>
-        <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
-        <button id="hideTree" title="向左收起工作区" class="icon narrow"><i data-i="ChevronLeft"></i></button>
+        <button id="wsFind" class="icon" title="搜索工作区" aria-controls="wsSearch" aria-expanded="false"><i data-i="Search"></i></button>
+        <button id="wsMore" class="icon" title="工作区更多操作" aria-controls="workspaceMenu" aria-expanded="false"><i data-i="MoreHorizontal"></i></button>
       </div>
-      <div class="treeBtns">
-        <button id="openFolder" class="subtle"><i data-i="FolderOpen"></i>添加文件夹</button>
-        <button id="openWorkspace" class="subtle" title="打开整个实训目录并保留多级树"><i data-i="Layers"></i>打开实训目录</button>
-      </div>
-      <div id="scopeBar">
-        <label class="scopeRow"><span>编译项目</span><select id="scopeSelect" title="自动识别或手动指定当前编译项目"></select></label>
-      </div>
-      <div id="wsSearch">
-        <input id="wsQuery" type="search" placeholder="搜索文件名或内容..." autocomplete="off" spellcheck="false" aria-label="搜索工作区">
+      <div id="wsSearch" hidden>
+        <input id="wsQuery" type="search" placeholder="搜索工作区" autocomplete="off" spellcheck="false" aria-label="搜索工作区">
         <select id="wsMode" title="搜索范围"><option value="all">全部</option><option value="name">文件</option><option value="content">内容</option></select>
       </div>
       <div id="wsResults" hidden></div>
       <div id="files"></div>
-      <div id="fileActions">
-        <button id="openSide" class="quiet"><i data-i="FolderArchive"></i>导入 ZIP</button>
-      </div>
-      <details class="config" id="config" open>
+      <details class="config" id="config">
         <summary><i data-i="Settings2"></i>编译配置<i data-i="ChevronDown"></i></summary>
         <label>源码语法<select id="language"><option value="1">C51 兼容模式</option><option value="0">SDCC 原生 C</option></select></label>
         <label>源码导出编码<select id="encoding"><option value="0">UTF-8</option><option value="1">GBK</option></select></label>
@@ -202,6 +207,7 @@
   <footer>
     <button id="chipLink"><i data-i="Cpu"></i><span id="footChip"></span></button>
     <span id="runtime">SDCC 4.2.0</span><span id="state"></span><div class="grow"></div>
+    <button id="scopeLink" aria-expanded="false"><i data-i="Target"></i><span></span></button>
     <span id="pos"></span><span id="codec">UTF-8</span><span class="footMode">C51</span>
   </footer>
 </div>

@@ -85,6 +85,7 @@ def main():
         metrics['lazy_tree_dom_files'] = page.locator('#files .file').count()
         assert metrics['lazy_tree_dom_files'] < 50
         t3 = time.perf_counter()
+        page.click('#wsFind')
         page.fill('#wsQuery', '中文说明')
         page.wait_for_selector('#wsResults:not([hidden])')
         metrics['ws_search_200_ms'] = round((time.perf_counter() - t3) * 1000, 1)

@@ -20,7 +20,7 @@
   --keyword: #095cbd;
   --string: #437122;
   --mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'HarmonyOS Sans SC', monospace;
-  --left: 218px;
+  --left: 188px;
   --right: 276px;
   --code: 16px;
   --height: clamp(155px, 25vh, 285px);
@@ -304,10 +304,10 @@ aside {
 }
 .rootTitle {
   min-width: 0;
-  height: 35px;
-  gap: 2px;
-  font-weight: 600;
-  padding-left: calc(3px + var(--depth) * 10px);
+  height: 33px;
+  gap: 0;
+  font-weight: 500;
+  padding-left: calc(2px + var(--depth) * 7px);
   border-radius: 6px;
 }
 .rootTitle svg {
@@ -326,7 +326,7 @@ aside {
   text-overflow: ellipsis;
 }
 #files {
-  padding: 1px 18px 10px 7px;
+  padding: 1px 8px 10px 7px;
   overflow-x: hidden;
   scrollbar-gutter: stable;
   flex: 1;
@@ -335,7 +335,7 @@ aside {
   scrollbar-width: thin;
 }
 .file {
-  padding: 0 1px 0 calc(18px + var(--depth) * 10px);
+  padding-left: calc(19px + var(--depth) * 7px);
   border-radius: 6px;
   gap: 1px;
 }
@@ -343,11 +343,11 @@ aside {
   background: var(--pale);
   color: var(--teal);
 }
-.file:hover {
+.file:not(.active):hover {
   background: var(--hover);
 }
 .file button {
-  height: 34px;
+  height: 33px;
   border-radius: 3px;
   border: none;
   min-width: 0;
@@ -359,23 +359,15 @@ aside {
   text-align: left;
   display: flex;
 }
-.fileName span:last-child {
+.fileName span:nth-child(2) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.file button.icon {
-  height: 29px;
-  width: 25px;
-  opacity: 0;
-}
-.file.active button.icon,
-.file:focus-within button.icon,
-.file:hover button.icon {
-  opacity: 1;
-}
-.file .icon svg {
+#files .ext {
+  font-size: 12px;
   width: 14px;
+  flex-shrink: 0;
 }
 .ext {
   font: 700 15px/1 var(--mono);
@@ -697,13 +689,11 @@ aside {
   display: inline;
   white-space: normal;
 }
-#fileActions,
 .config {
   border-top: 1px solid var(--border);
   margin: 2px 12px 0;
   padding: 10px 0;
 }
-#fileActions .quiet,
 .config .quiet {
   width: 100%;
   justify-content: flex-start;
@@ -711,7 +701,6 @@ aside {
   font-size: 12.5px;
   gap: 10px;
 }
-#fileActions svg,
 .config .quiet svg {
   width: 16px;
 }
@@ -831,8 +820,7 @@ article,
 #tabs .tab:not(.current):hover {
   background: var(--hover);
 }
-#tabs .closeTab:hover,
-.rootTitle .removeFolder:hover {
+#tabs .closeTab:hover {
   color: var(--red);
   background: var(--hover);
 }
@@ -863,63 +851,35 @@ article,
   gap: 10px;
   margin-top: 7px;
 }
-.treeBtns {
-  display: flex;
-  gap: 6px;
-  margin: 0 12px 8px;
-  flex-shrink: 0;
+#tree .sectionHead .icon {
+  width: 33px;
+  height: 34px;
 }
-.treeBtns button {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 0 6px;
-  height: 32px;
-  font-size: 12px;
-  gap: 5px;
+#wsFind[aria-expanded='true'],
+#wsMore[aria-expanded='true'] {
   color: var(--teal);
+  background: var(--pale);
 }
-.treeBtns button svg {
-  width: 14px;
-  height: 14px;
-}
-#scopeBar {
-  margin: 0 12px 6px;
-  flex-shrink: 0;
-}
-.scopeRow {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-}
-.scopeRow span {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-#scopeSelect {
-  height: 28px;
-  font-size: 12px;
-  padding: 0 5px;
-  flex: 1 1 0;
-  min-width: 0;
+#workspaceMenu button > svg:last-child:not(:first-child) {
+  margin-left: auto;
 }
 #wsSearch {
   display: flex;
   gap: 4px;
-  margin: 0 12px 6px;
+  margin: 0 7px 6px;
   flex-shrink: 0;
 }
 #wsQuery {
   flex: 1 1 0;
   min-width: 0;
-  height: 28px;
+  height: 34px;
   font-size: 12px;
   padding: 0 7px;
 }
 #wsMode {
   width: 66px;
   flex: 0 0 66px;
-  height: 28px;
+  height: 34px;
   font-size: 11.5px;
   padding: 0 7px;
 }
@@ -977,23 +937,33 @@ article,
   white-space: nowrap;
   padding-left: 20px;
 }
-#tree .rootTitle .moreAction,
-#tree .file .moreAction {
-  width: 22px;
-  height: 24px;
-  flex: 0 0 22px;
-  opacity: 0;
-}
-#tree .rootTitle:hover .moreAction,
-#tree .rootTitle:focus-within .moreAction,
-#tree .file:hover .moreAction,
-#tree .file:focus-within .moreAction,
-#tree .file.active .moreAction {
-  opacity: 1;
+#tree .moreAction {
+  flex: 0 0 30px;
+  height: 32px;
+  opacity: 0.7;
 }
 #tree .moreAction svg {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  #files :is(.file, .rootTitle):not(:hover, :focus-within) .moreAction:not([aria-expanded='true']) {
+    opacity: 0;
+  }
+}
+#files :is(.branch, .fileName) {
+  gap: 4px;
+  letter-spacing: normal;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (pointer: coarse) {
+  #files :is(.file button, .rootTitle, .moreAction) {
+    height: 36px;
+  }
+  #tree .moreAction {
+    flex-basis: 34px;
+  }
 }
 #treeMenu {
   width: 196px;
@@ -1042,52 +1012,22 @@ article,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#tree > .config,
-#fileActions {
+#tree > .config {
   flex-shrink: 0;
 }
 #tree .folderRoot {
   margin-top: 2px;
 }
-#tree .folderRoot.selected {
-  color: var(--teal);
-  font-weight: 650;
-}
 #tree .rootTitle.projectScope {
-  background: var(--pale);
   color: var(--teal);
-  font-weight: 650;
-}
-#tree .rootTitle.inScope:not(.projectScope),
-#tree .file.inScope:not(.active) {
-  box-shadow: inset 2px 0 0 var(--bright);
+  font-weight: 600;
 }
 .scopeTag {
   flex-shrink: 0;
-  font: 600 10px/1.2 system-ui, sans-serif;
-  padding: 2px 5px;
+  font: 500 10px/1.3 system-ui, sans-serif;
+  padding: 1px 3px;
   border-radius: 4px;
-  background: var(--fill);
-  color: var(--base);
-  margin-left: 2px;
-}
-#tree .rootTitle .pinScope {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  opacity: 0;
-}
-#tree .rootTitle:hover .pinScope,
-#tree .rootTitle:focus-within .pinScope,
-#tree .rootTitle .pinScope.pinned {
-  opacity: 1;
-}
-#tree .rootTitle .pinScope.pinned svg {
-  color: var(--teal);
-}
-#tree .rootTitle .pinScope svg {
-  width: 13px;
-  height: 13px;
+  background: var(--pale);
 }
 .branch {
   flex: 1;
@@ -1101,14 +1041,6 @@ article,
 }
 .branch[aria-expanded='false'] svg:first-child {
   transform: rotate(-90deg);
-}
-.rootTitle .removeFolder {
-  width: 29px;
-  height: 29px;
-}
-.rootTitle .removeFolder svg {
-  width: 14px;
-  height: 14px;
 }
 #softHelp {
   margin: 5px 0 0;
@@ -1917,6 +1849,16 @@ footer svg {
   height: 14px;
   width: 14px;
 }
+#scopeLink {
+  min-width: 0;
+  max-width: 26vw;
+  flex-shrink: 1;
+  gap: 4px;
+}
+#scopeLink span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #state {
   max-width: 36vw;
   overflow: hidden;
@@ -2200,6 +2142,12 @@ body.rightOff #inspector {
   #flash svg {
     display: none;
   }
+  #scopeLink {
+    max-width: 37vw;
+  }
+  #scopeLink svg {
+    display: none;
+  }
   #pos {
     font-size: 10px;
   }
@@ -2232,7 +2180,7 @@ body.rightOff #inspector {
     height: 44px;
   }
   footer {
-    display: none;
+    height: 24px;
   }
   #tabBar {
     height: 34px;
@@ -2398,14 +2346,6 @@ select {
     width: 34px;
     height: 34px;
   }
-  .file.active .icon,
-  .rootTitle .removeFolder {
-    width: 30px;
-    height: 32px;
-  }
-  .file:not(.active) .icon {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   button,
@@ -2570,9 +2510,6 @@ header button[aria-expanded='true']:not(.icon) {
   color: var(--teal);
   background: var(--pale);
 }
-#fileActions {
-  padding: 4px 0;
-}
 #config {
   padding: 6px 3px 8px;
 }
@@ -2610,22 +2547,6 @@ header button[aria-expanded='true']:not(.icon) {
   min-width: 0;
   overflow: hidden;
   flex: 1 1 0;
-}
-#tree .rootTitle .removeFolder {
-  flex: 0 0 32px;
-  height: 32px;
-  width: 32px;
-  opacity: 1;
-}
-#tree .rootTitle .removeFolder svg {
-  color: var(--muted);
-  width: 15px;
-}
-#tree .folderRoot {
-  padding-right: 2px;
-}
-#tree .removeFolder:hover svg {
-  color: var(--red);
 }
 #inspector {
   scroll-padding: 10px 0 18px;
@@ -2996,10 +2917,6 @@ article.big #bottom {
   }
 }
 @media (max-width: 990px) {
-  #fileActions {
-    display: block;
-    padding: 4px 0;
-  }
   #leftGrip {
     display: none;
   }

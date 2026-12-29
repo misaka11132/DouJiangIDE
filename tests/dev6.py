@@ -175,7 +175,7 @@ with sync_playwright() as w:
     assert '构建成功' in p.inner_text('#state')
     assert not p.is_disabled('#exportHex')
     # Non-source file (.md) produces zero lint marks
-    p.click('#add')
+    p.click('#wsMore');p.click('#add')
     p.fill('#answer', 'README.md')
     p.click('#choices .primary')
     edit(p, '# 标题；含全角（无报错\n')

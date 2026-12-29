@@ -219,16 +219,16 @@ export function panel(mode = false) {
 // preferred widths and docked visibility survive rotation and process restarts.
 const root = document.body.classList;
 const clamp = (x, min, max) => Math.max(min, Math.min(x, max));
-const layout = { left: 0, right: 0, height: 0, treeOff: false, rightOff: false, collapsed: false };
+const layout = { left: 0, right: 0, height: 0, treeOff: false, rightOff: false, collapsed: true };
 let changed = () => {};
 const edges = () => Math.round(document.querySelector('main').getBoundingClientRect().width);
 function redraw() {
   const width = edges();
-  const l = layout.left || (width >= 1500 ? 238 : 218),
+  const l = layout.left || (width >= 1500 ? 220 : 188),
     r = layout.right || (width >= 1500 ? 306 : 276);
   const two = width > 990 && !layout.treeOff && !layout.rightOff;
   const room = width - 370;
-  const left = clamp(l, 202, Math.min(460, two ? room - 250 : room));
+  const left = clamp(l, 176, Math.min(460, two ? room - 250 : room));
   const right = clamp(r, 250, Math.min(510, two ? room - left : room));
   for (const [side, w] of [
     ['left', left],
@@ -316,7 +316,7 @@ export function initPanels(save) {
     article.classList.toggle('small');
   });
   for (const [key, id, node, low, high] of [
-    ['left', 'leftGrip', 'tree', 202, 460],
+    ['left', 'leftGrip', 'tree', 176, 460],
     ['right', 'rightGrip', 'inspector', 250, 510],
     ['height', 'grip', 'bottom', 92, 1600],
   ]) {
@@ -462,7 +462,7 @@ export function showMenu(trigger, menu) {
 export function showOptions(select, trigger = select) {
   if (select.disabled) return;
   const menu = $('optionMenu');
-  menu.style.width = Math.max(180, trigger.offsetWidth) + 'px';
+  menu.style.width = Math.max(select.id === 'scopeSelect' ? 290 : 180, trigger.offsetWidth) + 'px';
   menu.setAttribute('aria-label', select.title || select.labels[0]?.firstChild.textContent || '选项');
   menu.replaceChildren();
   for (const opt of select.options) {

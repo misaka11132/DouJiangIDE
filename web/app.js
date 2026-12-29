@@ -6,6 +6,8 @@ import {
   getLayout,
   initMenus,
   dismissMenu,
+  showMenu,
+  showOptions,
   appearance,
   deviceDark,
   paintTheme,
@@ -522,20 +524,8 @@ function sanitizeRecent(list) {
   }
   return out;
 }
-function hideRecentMenu() {
-  const menu = $('recentMenu');
-  if (menu) menu.hidden = true;
-  $('recentBtn')?.setAttribute('aria-expanded', 'false');
-}
 function openRecentMenu() {
   const menu = $('recentMenu');
-  const trigger = $('recentBtn');
-  if (!menu || !trigger) return;
-  const open = !menu.hidden;
-  dismissMenu();
-  hideTreeMenu();
-  hideRecentMenu();
-  if (open) return;
   menu.replaceChildren(el('h3', '', '最近工作区'));
   const curId = workspaceId(folders);
   if (!recentWorkspaces.length) {
@@ -555,7 +545,7 @@ function openRecentMenu() {
       b.append(top, meta);
       b.disabled = item.id === curId;
       b.onclick = () => {
-        hideRecentMenu();
+        dismissMenu(true);
         restoreRecent(item.id);
       };
       menu.append(b);
@@ -564,19 +554,13 @@ function openRecentMenu() {
     const clearBtn = el('button', '', '清空最近记录');
     clearBtn.onclick = () => {
       recentWorkspaces = [];
-      hideRecentMenu();
+      dismissMenu(true);
       schedule();
       toast('已清空最近工作区记录');
     };
     menu.append(clearBtn);
   }
-  menu.hidden = false;
-  trigger.setAttribute('aria-expanded', 'true');
-  const rect = trigger.getBoundingClientRect(),
-    bounds = $('ide').getBoundingClientRect();
-  menu.style.left = Math.min(Math.max(bounds.left + 6, rect.left), bounds.right - menu.offsetWidth - 6) + 'px';
-  menu.style.top = rect.bottom + 5 + 'px';
-  menu.style.maxHeight = bounds.bottom - rect.bottom - 12 + 'px';
+  showMenu($('wsMore'), menu);
 }
 async function restoreRecent(id) {
   if (isp || buildTask) return toast('请等待当前操作结束后切换工作区。');
@@ -953,7 +937,12 @@ function drawScopeSelect() {
   if (!sel) return;
   const { scope: autoScope } = resolveProjectScope({ ...project, projectMode: 'auto' }, project.active);
   const autoLabel = scopeKeyOf(project, autoScope);
-  const items = [new Option('自动 · ' + autoLabel, '__auto__')];
+  const link = $('scopeLink');
+  const mode = scopeMode === 'manual' ? '锁定' : '自动';
+  link.title = '编译项目 · ' + mode + ' · ' + activeScopeKey();
+  link.setAttribute('aria-label', link.title);
+  link.querySelector('span').textContent = mode + ' · ' + (activeScope ? basename(activeScope) : project.name);
+  const items = [new Option('自动识别 · ' + autoLabel, '__auto__')];
   for (const f of folders) {
     const detected = detectProjects(f);
     for (const sc of detected) items.push(new Option(scopeKeyOf(f, sc), f.name + '\0' + sc));
@@ -1013,9 +1002,11 @@ function pinScope(folder, dirPath) {
     folder.manualProject = dirPath;
     toast('已指定编译项目：' + scopeKeyOf(folder, dirPath));
   }
-  const targetFile = folder === project && active ? project.active : folder.active;
-  applyFolder(folder, targetFile);
+  // A root switch must move the editor too: edits are written to project.active.
+  if (folder !== project) return selectFile(folder.active, folder);
+  applyFolder(folder);
   drawFiles();
+  scheduleLint();
   schedule();
 }
 function selectFile(name, p = project, initial = false) {
@@ -1045,10 +1036,7 @@ function selectFile(name, p = project, initial = false) {
   drawFiles();
   scheduleLint(120);
 }
-function hideTreeMenu() {
-  $('treeMenu').hidden = true;
-}
-function showTreeMenu(items, e) {
+function showTreeMenu(items, trigger) {
   const menu = $('treeMenu');
   menu.replaceChildren();
   for (const item of items) {
@@ -1059,30 +1047,13 @@ function showTreeMenu(items, e) {
     const b = el('button', item.danger ? 'danger' : '', item.label);
     b.role = 'menuitem';
     b.onclick = () => {
-      hideTreeMenu();
-      item.run();
+      dismissMenu(true);
+      if (!isp && !buildTask) item.run();
     };
     menu.append(b);
   }
-  menu.hidden = false;
-  const r = e.currentTarget?.getBoundingClientRect?.();
-  const rawX = e.clientX || (r ? r.right : 40);
-  const rawY = e.clientY || (r ? r.bottom : 80);
-  const x = Math.min(rawX, Math.max(6, window.innerWidth - menu.offsetWidth - 6));
-  const y = Math.min(rawY, Math.max(6, window.innerHeight - menu.offsetHeight - 6));
-  menu.style.left = x + 'px';
-  menu.style.top = y + 'px';
+  showMenu(trigger, menu);
 }
-document.addEventListener(
-  'pointerdown',
-  (e) => {
-    const m = $('treeMenu');
-    if (m && !m.hidden && !m.contains(e.target)) hideTreeMenu();
-    const r = $('recentMenu');
-    if (r && !r.hidden && !r.contains(e.target) && !$('recentBtn')?.contains(e.target)) hideRecentMenu();
-  },
-  true,
-);
 function openDirMenu(folder, dirPath, e) {
   if (isp || buildTask) return;
   const isPinned = folder === project && scopeMode === 'manual' && activeScope === dirPath;
@@ -1179,7 +1150,7 @@ function syncMarkdownView() {
   if (showEdit) editor.resize();
 }
 function drawFiles() {
-  hideTreeMenu();
+  if (!$('treeMenu').hidden) dismissMenu();
   drawScopeSelect();
   drawWorkspace({
     folders,
@@ -1192,10 +1163,6 @@ function drawFiles() {
     unsaved,
     select: selectFile,
     close: closeTab,
-    rename: newFile,
-    deleteFile,
-    remove: removeFolder,
-    pinScope,
     dirMenu: openDirMenu,
     fileMenu: openFileMenu,
     schedule,
@@ -2142,6 +2109,10 @@ function update() {
     'openWorkspace',
     'recentBtn',
     'scopeSelect',
+    'scopeBtn',
+    'scopeLink',
+    'foldAll',
+    'foldersBtn',
     'soft',
     'add',
   ])
@@ -2659,13 +2630,6 @@ $('scopeSelect').onchange = () => {
 };
 $('wsQuery').oninput = runWorkspaceSearch;
 $('wsMode').onchange = runWorkspaceSearch;
-$('wsQuery').onkeydown = (e) => {
-  if (e.key === 'Escape' && $('wsQuery').value) {
-    e.stopPropagation();
-    $('wsQuery').value = '';
-    runWorkspaceSearch();
-  }
-};
 $('soft').onchange = async () => {
   const choice = $('soft').value;
   const external = !!firmware?.manual;
@@ -2695,6 +2659,30 @@ $('soft').onchange = async () => {
   paintFirmware();
   if (choice && active) compile();
 };
+on('wsMore', () => showMenu($('wsMore'), $('workspaceMenu')));
+for (const menu of [$('workspaceMenu'), $('foldersMenu')])
+  menu.addEventListener('click', (e) => {
+    if (e.target.closest('button')) dismissMenu(true);
+  }, true);
+on('foldersBtn', () => showMenu($('wsMore'), $('foldersMenu')));
+on('scopeBtn', () => showOptions($('scopeSelect'), $('wsMore')));
+on('scopeLink', () => showOptions($('scopeSelect'), $('scopeLink')));
+on('foldAll', () => {
+  if (!$('wsSearch').hidden) $('wsFind').click();
+  for (const f of folders) folded.add(keyOf(f, ''));
+  drawFiles();
+  schedule();
+});
+on('wsFind', () => {
+  const search = $('wsSearch');
+  search.hidden = !search.hidden;
+  $('wsFind').setAttribute('aria-expanded', !search.hidden);
+  if (search.hidden) {
+    $('wsQuery').value = '';
+    runWorkspaceSearch();
+    $('wsFind').focus();
+  } else $('wsQuery').focus();
+});
 on('openFolder', () => openFolder(false));
 on('openWorkspace', () => openFolder(true));
 on('recentBtn', openRecentMenu);
@@ -2901,10 +2889,11 @@ document.addEventListener(
       e.preventDefault();
       dismissMenu();
       $('focus').click();
-    } else if (k === 'escape' && (!$('treeMenu').hidden || !$('recentMenu').hidden || dismissMenu(true))) {
+    } else if (k === 'escape' && dismissMenu(true)) {
       e.preventDefault();
-      hideTreeMenu();
-      hideRecentMenu();
+    } else if (k === 'escape' && $('wsSearch').contains(e.target)) {
+      e.preventDefault();
+      $('wsFind').click();
     } else if (k === 'f7') {
       dismissMenu();
       e.preventDefault();

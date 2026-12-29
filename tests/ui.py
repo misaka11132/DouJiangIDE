@@ -134,7 +134,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert not q['soft'] and q['profile']=='11x12' and q['boot']==2400 and 'D54A495350A639C3' in q['body']
     p.select_option('#soft','')
     assert p.is_disabled('#burn')
-    p.click('#openFolder')
+    p.click('#wsMore');p.click('#foldersBtn');p.click('#openFolder')
     assert p.evaluate("sent.some(x=>x.op==='folder')")
     p.evaluate('''() => {
       for (const [name,body] of [['实验一/src/main.c','#include "../inc/pin.h"\\nvoid main(){LED=0;while(1){}}'],

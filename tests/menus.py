@@ -66,6 +66,56 @@ with sync_playwright() as pw:
         assert page.locator(':focus').inner_text().strip() == '57600'
         page.keyboard.press('Escape')
         assert popup.is_hidden() and page.is_visible('#inspector')
+    page.set_viewport_size({'width': 390, 'height': 740})
+    page.tap('#treeBtn')
+    assert page.is_hidden('#wsSearch') and page.is_hidden('#config select')
+    page.tap('#wsFind')
+    assert page.evaluate("document.activeElement.id") == 'wsQuery'
+    for title in ['文件', '内容', '全部']:
+        page.tap('#wsMode')
+        check_menu('#wsMode')
+        popup.get_by_text(title, exact=True).tap()
+        assert page.locator('#wsMode').evaluate("""e => {
+          const style = getComputedStyle(e), c = document.createElement('canvas').getContext('2d')
+          c.font = style.font
+          return parseFloat(style.paddingRight) >= 22 &&
+              c.measureText(e.selectedOptions[0].text).width <= e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        }""")
+    page.fill('#wsQuery', 'LED1')
+    page.wait_for_selector('.searchHit')
+    page.tap('#wsFind')
+    assert page.input_value('#wsQuery') == '' and page.is_visible('#files')
+    page.tap('#wsMore')
+    page.tap('#foldersBtn')
+    assert page.is_visible('#openWorkspace') and page.is_visible('#openFolder')
+    page.keyboard.press('Escape')
+    assert page.evaluate('document.activeElement.id') == 'wsMore'
+    view = page.locator('.file.active .fileName')
+    box = view.bounding_box()
+    x, y = box['x'] + 10, box['y'] + 12
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]})
+    page.wait_for_selector('#treeMenu')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    assert page.is_visible('#treeMenu') and page.is_visible('#tree')
+    page.keyboard.press('Escape')
+    view.click(button='right')
+    page.wait_for_selector('#treeMenu')
+    page.keyboard.press('Escape')
+    page.tap('#wsMore')
+    page.tap('#newProject')
+    page.fill('#answer', '另一个目录')
+    page.tap('#choices .primary')
+    page.tap('#scopeLink')
+    popup.get_by_text('C51_Project', exact=True).tap()
+    assert '锁定' in page.inner_text('#scopeLink')
+    assert page.get_attribute('.tab.current', 'data-key') == 'C51_Project/main.c'
+    page.click('.cm-content')
+    page.keyboard.insert_text('/* original */')
+    page.keyboard.press('Control+s')
+    files = page.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2')).folders.map(f=>f.files['main.c'])")
+    assert 'original' in files[0] and 'original' not in files[1]
+    print('PASS search width, folder choices, touch hold, context and cross-root edit isolation')
     assert not errors, errors
     browser.close()
     print('PASS themed options, disabled choices, focus, keyboard, touch and viewport edges')

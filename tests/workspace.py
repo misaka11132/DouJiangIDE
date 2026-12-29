@@ -104,7 +104,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.locator('.folderRoot').count()==3 and p.locator('.tab').count()==1
     p.click('.fileName[title="实验二/main.c"]')
     assert 'P2^2' in editor()
-    p.click('#add');p.fill('#answer','inc/pin.h');p.click('#choices .primary')
+    p.click('#wsMore');p.click('#add');p.fill('#answer','inc/pin.h');p.click('#choices .primary')
     edit('#define PIN 5\n')
     p.click('.fileName[title="实验二/main.c"]')
     edit(src(2).replace('P2^2','P2^PIN').replace('#include <reg52.h>','#include <reg52.h>\n#include "inc/pin.h"'))
@@ -121,7 +121,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('.fileName[title="实验二_2/main.c"]')
     build()
     assert 'C2A580FE' in download('#flash','again.hex').read_text()
-    p.click('.folderRoot.selected .removeFolder')
+    p.click('.folderRoot.selected .moreAction');p.click('#treeMenu button:has-text("移出工作区")')
     p.click('#choices .primary')
     assert p.locator('.folderRoot').count()==5 and p.is_disabled('#exportHex')
     print('PASS nested header, full workspace ZIP export/reimport, collision-safe names, safe folder removal')
@@ -150,12 +150,12 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     build()
     assert 'D54A495350A639C3' not in download('#flash','normal.hex').read_text()
     print('PASS explicit soft reset, unchanged source and external HEX, UART conflict, manual fallback')
-    p.click('#newProject');p.fill('#answer','其它');p.click('#choices .primary')
-    p.click('.file.active [title^="重命名"]')
+    p.click('#wsMore');p.click('#newProject');p.fill('#answer','其它');p.click('#choices .primary')
+    p.click('.file.active .moreAction');p.click('#treeMenu button:has-text("重命名文件")')
     p.fill('#answer','src/blink.c');p.click('#choices .primary')
     assert 'void main' in editor()
     p.click('#newTab');p.fill('#answer','inc/blink.h');p.click('#choices .primary')
-    p.click('.file.active [title^="删除"]');p.click('#choices .primary')
+    p.click('.file.active .moreAction');p.click('#treeMenu button:has-text("删除文件")');p.click('#choices .primary')
     assert not p.locator('[title="其它/inc/blink.h"]').count()
     p.click('.fileName[title="其它/src/blink.c"]')
     build()
@@ -230,6 +230,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('.rootTitle[data-path="实训基地/阶段2"] .branch')
     assert p.locator('.fileName[title^="实训基地/阶段2/"]').count()==0
     # Per-project parameter isolation (encoding & syntax) while keeping global ISP prefs.
+    if not p.is_visible('#encoding'):p.click('#config summary')
     p.select_option('#encoding','1')
     p.select_option('#chip',str(0xf104))
     p.select_option('#rate','57600')
@@ -245,14 +246,16 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     build()
     assert 'C2A780FE' in download('#flash','deep_p2.hex').read_text()
     # Manual project pin back to 实验1 while viewing 实验2/main.c: scope highlights 实验1, HEX invalidated, compiles 实验1!
-    p.select_option('#scopeSelect','实训基地\x00阶段1/模块A/单元1/实验1')
+    p.click('#wsMore');p.click('#scopeBtn');p.get_by_role('option',name='实训基地/阶段1/模块A/单元1/实验1',exact=True).click()
+    assert '锁定' in p.inner_text('#scopeLink')
     assert p.is_disabled('#exportHex')
     assert '实验1' in p.locator('.rootTitle.projectScope').inner_text()
     assert p.input_value('#encoding')=='1'
     build()
     assert 'C2A680FE' in download('#flash','deep_manual_p1.hex').read_text()
     # Restore auto mode -> switches scope back to 实验2 and clears stale 实验1 HEX!
-    p.select_option('#scopeSelect','__auto__')
+    p.click('#scopeLink');p.click('#optionMenu button:has-text("自动识别")')
+    assert '自动' in p.inner_text('#scopeLink')
     assert p.is_disabled('#exportHex') and '实验2' in p.locator('.rootTitle.projectScope').inner_text()
     # Async compile race: start compile on 实验2, immediately switch to 实验1 -> stale async result discarded!
     p.click('#build')
@@ -301,6 +304,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('#choices .primary')
     assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_moved"]').count()==0
     # Workspace search by content & filename (even inside collapsed lazy branch 阶段2!)
+    p.click('#wsFind')
     p.select_option('#wsMode','content')
     p.fill('#wsQuery','SEARCH_TOKEN_DEV3')
     assert p.locator('.searchHit').count()>=2
@@ -327,7 +331,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('.fileName[title="实训基地/阶段2/模块B/单元2/实验3/src/main.c"]')
     assert 'P2^5' in editor() and p.locator('.tab.current.dirty .dirtyMark').count()==1
     # Recent workspaces menu lists prior workspace; switching while dirty prompts confirmation!
-    p.click('#recentBtn')
+    p.click('#wsMore');p.click('#recentBtn')
     assert p.is_visible('#recentMenu') and p.locator('#recentMenu .recentItem:enabled').count()>=1
     p.locator('#recentMenu .recentItem:enabled').first.click()
     assert p.is_visible('#veil') and '未保存' in p.inner_text('#explain')
@@ -337,12 +341,12 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('#save')
     assert p.locator('.dirtyMark').count()==0
     assert p.evaluate("(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()") is False
-    p.click('#recentBtn')
+    p.click('#wsMore');p.click('#recentBtn')
     p.locator('#recentMenu .recentItem:enabled').first.click()
     assert p.is_disabled('#exportHex')
     assert p.input_value('#chip')==str(0xf104) and p.input_value('#rate')=='57600'
     # Switch back to the training workspace from recent and verify state + recent persist across reload.
-    p.click('#recentBtn')
+    p.click('#wsMore');p.click('#recentBtn')
     p.locator('#recentMenu .recentItem[data-recent-id*="实训基地"]').click()
     assert p.locator('[data-path="实训基地/"]').count()==1 and p.is_disabled('#exportHex')
     reload()

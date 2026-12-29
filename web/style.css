@@ -21,9 +21,9 @@
   --string: #437122;
   --mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'HarmonyOS Sans SC', monospace;
   --left: 188px;
-  --right: 276px;
+  --right: 264px;
   --code: 16px;
-  --height: clamp(155px, 25vh, 285px);
+  --height: clamp(120px, 19vh, 225px);
 }
 :root.dark {
   color-scheme: dark;
@@ -1053,7 +1053,8 @@ article,
 }
 .hardware,
 .hardware > *,
-.rates > *,
+.hardware label,
+.hardware select,
 .firmware,
 #ispStatus {
   min-width: 0;
@@ -1704,11 +1705,12 @@ article.big #expand {
 .hardware,
 .firmware,
 #ispStatus {
-  padding: 0 16px 17px;
+  padding: 0 14px 14px;
 }
 .hardware {
   display: grid;
-  gap: 13px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 .device {
   gap: 11px;
@@ -1746,10 +1748,23 @@ article.big #expand {
   background: #16a47f;
   box-shadow: 0 0 0 4px var(--pale);
 }
-.rates {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px;
+#advanced summary {
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 34px;
+  font-size: 12px;
+}
+#advanced summary:hover {
+  color: var(--teal);
+}
+#bootSummary {
+  float: right;
+}
+#advanced[open] #bootSummary {
+  display: none;
+}
+#advanced[open] summary {
+  margin-bottom: 4px;
 }
 .firmBtns button {
   font-size: 12px;
@@ -1824,8 +1839,7 @@ article.big #expand {
   width: 100%;
   margin-top: 10px;
 }
-#burn {
-  margin: auto 16px 0;
+.hardware > .primary {
   height: 39px;
 }
 footer {
@@ -2269,7 +2283,7 @@ select {
   .firmware h3 {
     margin-bottom: 7px;
   }
-  #burn {
+  .hardware > .primary {
     height: 36px;
   }
 }
@@ -2299,7 +2313,7 @@ select {
   #inspector select {
     height: 31px;
   }
-  #burn {
+  .hardware > .primary {
     height: 33px;
   }
   .meter {
@@ -2455,7 +2469,7 @@ select {
 #inspector > * {
   flex-shrink: 0;
 }
-#inspector #burn {
+#inspector .hardware > button {
   min-height: 34px;
 }
 
@@ -2583,7 +2597,8 @@ header button[aria-expanded='true']:not(.icon) {
 }
 #ispModeWrap {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
 }
 #ispModeHelp {
   margin: 0;
@@ -2747,28 +2762,8 @@ article.big #bottom {
 .fly button:focus-visible {
   outline-offset: -2px;
 }
-#entryStep {
-  padding-right: 1px;
-}
 #touchKeys [data-key='deleteLines'] {
   color: var(--muted);
-}
-#inspector:has(#stepLine:not([hidden])) #burn {
-  position: sticky;
-  bottom: 0;
-  box-shadow: 0 0 0 6px var(--chrome);
-}
-#inspector:has(#stepLine:not([hidden])) {
-  scroll-padding-bottom: 51px;
-}
-#inspector:has(#stepLine:not([hidden])):has(#cancel:not([hidden])) #burn {
-  position: static;
-}
-#inspector:has(#stepLine:not([hidden])) #burn:disabled {
-  position: static;
-}
-#inspector:has(#stepLine:not([hidden])) .sectionHead {
-  flex: 0 0 auto;
 }
 #serialLog {
   min-height: 64px;

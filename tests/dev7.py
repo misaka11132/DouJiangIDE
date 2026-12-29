@@ -64,6 +64,19 @@ with sync_playwright() as pw:
     assert p.is_hidden('#coldConfirmLine')
     assert p.input_value('#ispMode') == 'smart'
     assert p.input_value('#rate') == '0'
+    assert p.is_visible('#rate') and p.is_hidden('#boot') and p.is_hidden('#soft')
+    assert p.is_visible('#compileBurn') and p.is_hidden('#burn')
+    p.click('#advanced summary')
+    p.wait_for_selector('#soft')
+    assert p.is_visible('#boot')
+    p.select_option('#boot', '9600')
+    p.click('#advanced summary')
+    assert p.is_hidden('#boot') and p.input_value('#boot') == '9600' and p.input_value('#rate') == '0'
+    assert p.inner_text('#bootSummary') == '握手 9600'
+    p.select_option('#ispMode', 'soft')
+    assert p.is_visible('#soft') and p.is_hidden('#boot')
+    assert '未启用监听' in p.inner_text('#ispModeHelp')
+    p.select_option('#ispMode', 'smart')
     assert p.locator('#ispMode option[value="key"]').is_disabled()
     assert '不盲动控制线' in p.inner_text('#ispModeHelp')
     print('PASS default smart mode, autoRate and gated key reset')
@@ -77,6 +90,13 @@ with sync_playwright() as pw:
     p.wait_for_timeout(40)
     assert p.evaluate("sent.filter(x=>x.op==='detect'||x.op==='flash').length") == before
     assert '等待电路确认' in p.inner_text('#stage')
+    p.click('#compileBurn')
+    wait(p, "document.querySelector('#fwName').textContent.includes('.hex') && !document.querySelector('#burn').disabled")
+    assert p.evaluate("sent.filter(x=>x.op==='detect'||x.op==='flash').length") == before
+    assert p.is_hidden('#compileBurn') and p.is_visible('#burn')
+    p.select_option('#chip', str(0xf104))
+    p.select_option('#chip', str(0xf002))
+    assert p.is_visible('#compileBurn') and p.is_hidden('#burn')
 
     # Confirm compatible circuit -> read-only detect records device memo & coldSessionOk
     p.check('#coldConfirm')
@@ -102,11 +122,28 @@ with sync_playwright() as pw:
     p.click('#flash')
     wait(p, "sent.filter(x=>x.op==='flash').length >= 1")
     qf = p.evaluate("sent.filter(x=>x.op==='flash').at(-1)")
+    assert qf['boot'] == 9600 and p.is_hidden('#compileBurn') and p.is_visible('#burn')
     assert qf['entryMode'] == 'cold' and qf['coldVerified'] is True and qf['autoRate'] is True
     assert qf['profile'] == '' and qf['soft'] is False
     assert 'D54A495350A639C3' not in qf['body']
     assert qf['rate'] == 57600  # starts from remembered stable rate
     print('PASS one-click compile-and-flash in cold mode uses remembered rate without soft injection')
+
+    # A verified smart cold start takes precedence over manual first installation.
+    wait(p, "!document.querySelector('#ispMode').disabled")
+    p.select_option('#ispMode', 'smart')
+    p.click('#useClock')
+    p.click('#choices .primary')
+    wait(p, "document.querySelector('#fwInfo').textContent.includes('含软复位')")
+    assert p.inner_text('#bootSummary') == '握手 2400'
+    assert '自动冷启动' in p.inner_text('#entryStep option:checked')
+    assert '自动冷启动' in p.inner_text('#softHelp')
+    p.select_option('#ispMode', 'soft')
+    assert '手动上电' in p.inner_text('#entryStep option:checked')
+    p.select_option('#soft', '')
+    p.select_option('#ispMode', 'cold')
+    assert p.inner_text('#bootSummary') == '握手 9600'
+    assert p.evaluate("sent.filter(x=>x.op==='flash').length") == 1
 
     # 4. External HEX preserved in cold mode
     ext_hex = ':03000000020000FB\n:00000001FF\n'
@@ -115,6 +152,7 @@ with sync_playwright() as pw:
     try:
         p.set_input_files('#picker', str(ext_path))
         wait(p, "document.querySelector('#fwInfo').textContent.includes('外部文件')")
+        assert '外部 HEX' in p.inner_text('#burn')
         p.click('#burn')
         wait(p, "sent.filter(x=>x.op==='flash').length >= 2")
         qe = p.evaluate("sent.filter(x=>x.op==='flash').at(-1)")
@@ -128,7 +166,7 @@ with sync_playwright() as pw:
     p.click('#serialTab')
     p.click('#connect')
     wait(p, "document.querySelector('#connect').textContent.includes('关闭')")
-    assert p.is_disabled('#flash') and p.is_disabled('#burn') and p.is_disabled('#detect')
+    assert p.is_disabled('#compileBurn') and p.is_disabled('#flash') and p.is_disabled('#burn') and p.is_disabled('#detect')
     p.click('#connect')
     wait(p, "document.querySelector('#connect').textContent.includes('打开')")
     print('PASS serial mutex blocks ISP actions while UART open')

@@ -126,6 +126,8 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.locator('.folderRoot').count()==5 and p.is_disabled('#exportHex')
     print('PASS nested header, full workspace ZIP export/reimport, collision-safe names, safe folder removal')
     p.click('.fileName[title="实验一/main.c"]')
+    if p.is_hidden('#soft'):
+        p.click('#advanced summary')
     p.select_option('#soft','11x12')
     p.click('#choices .primary')
     wait("document.querySelector('#fwInfo').textContent.includes('含软复位')")
@@ -138,6 +140,8 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert download('#exportHex','external.hex').read_bytes()==soft.read_bytes()
     p.select_option('#soft','')
     assert p.inner_text('#fwName')=='soft.hex'
+    if p.is_hidden('#soft'):
+        p.click('#advanced summary')
     p.select_option('#soft','11x12')
     p.click('#choices .primary')
     assert '外部文件' in p.inner_text('#fwInfo')
@@ -180,6 +184,8 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.input_value('#chip')==str(0xf104) and p.input_value('#boot')=='9600' and p.input_value('#rate')=='57600'
     assert p.is_disabled('#exportHex') and p.inner_text('#fwName')=='等待编译'
     p.select_option('#chip',str(0xf002))
+    if p.is_hidden('#soft'):
+        p.click('#advanced summary')
     p.select_option('#soft','11x12')
     p.click('#choices .primary')
     wait("document.querySelector('#fwInfo').textContent.includes('含软复位')")

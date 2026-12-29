@@ -225,7 +225,7 @@ const edges = () => Math.round(document.querySelector('main').getBoundingClientR
 function redraw() {
   const width = edges();
   const l = layout.left || (width >= 1500 ? 220 : 188),
-    r = layout.right || (width >= 1500 ? 306 : 276);
+    r = layout.right || (width >= 1500 ? 286 : 264);
   const two = width > 990 && !layout.treeOff && !layout.rightOff;
   const room = width - 370;
   const left = clamp(l, 176, Math.min(460, two ? room - 250 : room));

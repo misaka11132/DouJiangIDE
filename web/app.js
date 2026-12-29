@@ -2021,7 +2021,8 @@ function modeUI() {
     $('deviceMemo').hidden = true;
   }
   const showEntry = project.chip === 0xf002 && (mode === 'soft' || mode === 'smart');
-  $('entryMode').hidden = !showEntry;
+  // Keep configured listeners, first-write instructions and detected clocks in sight.
+  $('entryMode').hidden = !showEntry || (mode === 'smart' && !soft && !detected && !$('advanced').open);
   $('soft').value = soft;
   $('useClock').hidden = !native || !detected || detected === soft;
   if (detected)
@@ -2038,30 +2039,37 @@ function modeUI() {
   $('testSoft').hidden = !showEntry || !soft || !native || !installed;
   $('softHelp').hidden = !showEntry || !soft;
   $('boot').value = soft && (mode === 'soft' || mode === 'smart') ? '2400' : String(ispPrefs.boot);
+  text('bootSummary', '握手 ' + $('boot').value);
   $('rate').value = ispExt.autoRate ? '0' : String(ispPrefs.rate);
   let modeHelp = '';
   if (mode === 'smart') {
-    if (soft && installed) modeHelp = '智能：检测到软复位已就绪，将发送串口软复位。';
+    if (soft && installed) modeHelp = '已选板上已有监听，将发送串口软复位指令。';
     else if (coldSessionOk) modeHelp = '智能：当前连接已验证 DTR/RTS 冷启动，将自动重启进入 ISP。';
-    else modeHelp = '智能：未知电路不盲动控制线，安全等待手动重新上电（支持选软复位或冷启动）。';
+    else modeHelp = '未知电路不盲动控制线。请按提示手动重新上电。';
   } else if (mode === 'cold') {
     modeHelp = coldSessionOk
       ? '当前连接已验证 DTR/RTS 冷启动（支持首次写入与外部 HEX）。'
       : '仅限具备 DTR/RTS 断电电路的板卡；请先勾选确认并建议先点「只检测芯片」。';
   } else if (mode === 'soft') {
-    modeHelp = project.chip === 0xf002 ? '通过固件串口监听进入 ISP，占用串口与定时器 2。' : '软复位监听仅支持 STC89C52RC。';
+    if (!showEntry) modeHelp = '该型号不支持软复位监听，请按提示手动重新上电。';
+    else if (!soft) modeHelp = '请选择与芯片匹配的时钟。未启用监听时需手动重新上电。';
+    else modeHelp = '通过固件串口监听进入 ISP，占用串口与定时器 2。';
   } else {
     modeHelp = '高级手动模式：不操作 DTR/RTS 控制线，按提示开关电源一次。';
   }
   text('ispModeHelp', modeHelp);
   if (!showEntry || !soft) return;
+  const autoCold = mode === 'smart' && coldSessionOk;
+  $('entryStep').options[0].text = autoCold ? '首次写入 · 自动冷启动' : '首次写入 · 手动上电';
   const advice = firmware?.manual
     ? '外部 HEX 保持原样。写入普通固件后需重新安装监听。'
     : !native
       ? '仅编译时加入监听。烧录请用鸿蒙版。'
       : installed
         ? '使用板上监听进入 ISP。可先验证，不擦写。'
-        : '首次须写入含监听的固件。点烧录，等提示后只开关一次单片机电源，保持 USB 连接。';
+        : autoCold
+          ? '将自动冷启动并写入含监听的固件。保持 USB 连接。'
+          : '首次须写入含监听的固件。点烧录，等提示后只开关一次单片机电源，保持 USB 连接。';
   text('softHelp', advice);
 }
 function paintFirmware() {
@@ -2145,8 +2153,10 @@ function update() {
   $('flash').disabled = !!buildTask || isp || (native && busy) || (!active && !firmware);
   text('flashLabel', '烧录');
   $('focus').disabled = isp;
-  $('burn').hidden = !native;
-  $('detect').hidden = !native || (installed && !!project.soft && (ispExt.mode === 'soft' || ispExt.mode === 'smart'));
+  $('burn').hidden = !native || !firmware;
+  text('burnLabel', firmware?.manual ? '烧录外部 HEX' : '烧录已编译固件');
+  $('compileBurn').hidden = !native || !!firmware;
+  $('compileBurn').disabled = $('flash').disabled || !hasC;
   uart?.update();
 }
 function diag(s, owner = project, ownerScope = activeScope, record = false) {
@@ -2562,6 +2572,7 @@ $('boot').onchange = () => {
   const next = +$('boot').value;
   if (!BOOT_RATES.includes(next)) return;
   ispPrefs.boot = next;
+  text('bootSummary', '握手 ' + next);
   schedule();
 };
 $('rate').onchange = () => {
@@ -2705,6 +2716,8 @@ on('saveAll', () => {
 });
 on('build', () => compile());
 on('flash', () => program(true));
+$('advanced').ontoggle = modeUI;
+on('compileBurn', () => program(true));
 on('burn', () => program(true));
 on('detect', () => program(false));
 on('cancel', () => post('cancel'));

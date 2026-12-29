@@ -125,6 +125,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.select_option('#chip',str(0xf104));assert p.is_disabled('#burn')
     print('PASS mock native flash payload and chip-change guard')
     p.select_option('#chip',str(0xf002))
+    p.click('#advanced summary')
     p.select_option('#soft','11x12')
     p.click('#choices .primary')
     wait(p,"document.querySelector('#fwInfo').textContent.includes('含软复位')")

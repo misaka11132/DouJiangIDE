@@ -41,6 +41,7 @@
     <p id="exportNote"></p>
   </div>
   <div id="themes" class="fly" hidden aria-label="配色主题"><h3>配色主题</h3></div>
+  <div id="treeMenu" class="fly" role="menu" hidden aria-label="文件与目录操作"></div>
   <main>
     <div id="shade"></div>
     <aside id="tree">
@@ -56,6 +57,11 @@
       <div id="scopeBar">
         <label class="scopeRow"><span>编译项目</span><select id="scopeSelect" title="自动识别或手动指定当前编译项目"></select></label>
       </div>
+      <div id="wsSearch">
+        <input id="wsQuery" type="search" placeholder="搜索文件名或内容..." autocomplete="off" spellcheck="false" aria-label="搜索工作区">
+        <select id="wsMode" title="搜索范围"><option value="all">全部</option><option value="name">文件</option><option value="content">内容</option></select>
+      </div>
+      <div id="wsResults" hidden></div>
       <div id="files"></div>
       <div id="fileActions">
         <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或 ZIP</button>

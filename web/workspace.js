@@ -198,6 +198,64 @@ function action(glyph, label, fn, cls = 'icon') {
 function suffix(file) {
   return el('span', 'ext ' + file.slice(-1).toLowerCase(), file.slice(-1).toUpperCase());
 }
+export function searchWorkspace(folders, query, mode = 'all', limit = 80) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return { items: [], truncated: false };
+  const items = [];
+  let truncated = false;
+  for (const folder of folders) {
+    const names = Object.keys(folder.files).sort();
+    for (const file of names) {
+      const key = keyOf(folder, file);
+      if (mode !== 'content' && key.toLowerCase().includes(q)) {
+        items.push({ kind: 'name', folder, file, key, line: 1, preview: key });
+        if (items.length >= limit) return { items, truncated: true };
+      }
+      if (mode !== 'name') {
+        const lines = folder.files[file].split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].toLowerCase().includes(q)) {
+            items.push({
+              kind: 'content',
+              folder,
+              file,
+              key,
+              line: i + 1,
+              preview: lines[i].trim().slice(0, 120) || '(空行)',
+            });
+            if (items.length >= limit) {
+              truncated = true;
+              return { items, truncated };
+            }
+          }
+        }
+      }
+    }
+  }
+  return { items, truncated };
+}
+export function drawSearchResults(box, result, onPick) {
+  box.replaceChildren();
+  const head = el(
+    'div',
+    'searchSummary',
+    result.items.length
+      ? '找到 ' + result.items.length + (result.truncated ? '+' : '') + ' 条匹配'
+      : '未找到匹配文件或内容',
+  );
+  box.append(head);
+  for (const item of result.items) {
+    const btn = el('button', 'searchHit');
+    btn.title = item.key + (item.kind === 'content' ? ':' + item.line : '');
+    const top = el('div', 'hitTop');
+    top.append(suffix(item.file), el('span', 'hitPath', item.key));
+    if (item.kind === 'content') top.append(el('small', 'hitLine', ':' + item.line));
+    btn.append(top);
+    if (item.kind === 'content') btn.append(el('div', 'hitText', item.preview));
+    btn.onclick = () => onPick(item);
+    box.append(btn);
+  }
+}
 
 function buildTreeIndex(folder) {
   const dirs = new Map([['', new Set()]]);
@@ -276,6 +334,14 @@ function branch(node, folder, path, index, view, depth, detected) {
       ),
     );
   }
+  if (view.dirMenu) {
+    const openMenu = (e) => {
+      e.preventDefault();
+      view.dirMenu(folder, path, e);
+    };
+    row.oncontextmenu = openMenu;
+    row.append(action('MoreHorizontal', '目录操作 ' + caption, openMenu, 'icon moreAction'));
+  }
   if (isRoot)
     row.append(action('X', '移出工作区 ' + folder.name, () => view.remove(folder), 'icon removeFolder'));
 
@@ -298,9 +364,17 @@ function branch(node, folder, path, index, view, depth, detected) {
       line.append(button);
       if (isCurrentFolder)
         line.append(
-          action('Pencil', '重命名 ' + name, () => view.rename(name)),
-          action('Trash2', '删除 ' + name, () => view.deleteFile(name)),
+          action('Pencil', '重命名 ' + name, () => view.rename(name, folder)),
+          action('Trash2', '删除 ' + name, () => view.deleteFile(name, folder)),
         );
+      if (view.fileMenu) {
+        const openMenu = (e) => {
+          e.preventDefault();
+          view.fileMenu(folder, name, e);
+        };
+        line.oncontextmenu = openMenu;
+        line.append(action('MoreHorizontal', '文件操作 ' + name, openMenu, 'icon moreAction'));
+      }
       kids.append(line);
     }
   }

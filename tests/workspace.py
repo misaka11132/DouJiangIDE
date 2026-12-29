@@ -260,6 +260,60 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.wait_for_timeout(400)
     assert p.is_disabled('#exportHex')
     print('PASS 6-level training workspace, lazy tree, auto/manual project scope, param/HEX/async isolation')
+    # File & directory CRUD (create, rename, move, copy, delete) + workspace filename/content search across lazy branches.
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1"] .moreAction')
+    p.click('#treeMenu button:has-text("新建子目录")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/drivers/sub')
+    p.click('#choices .primary')
+    assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers/sub"]').count()==1
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers/sub"] .moreAction')
+    p.click('#treeMenu button:has-text("新建文件")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/drivers/sub/drv.h')
+    p.click('#choices .primary')
+    edit('#define SEARCH_TOKEN_DEV3 42\n')
+    # Copy file inside tree
+    p.click('.file.active .moreAction')
+    p.click('#treeMenu button:has-text("复制文件")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/drivers/sub/drv_copy.h')
+    p.click('#choices .primary')
+    assert 'SEARCH_TOKEN_DEV3' in editor()
+    # Move copied file to another directory
+    p.click('.file.active .moreAction')
+    p.click('#treeMenu button:has-text("移动文件")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/inc/drv_moved.h')
+    p.click('#choices .primary')
+    assert p.locator('.fileName[title="实训基地/阶段1/模块A/单元1/实验1/inc/drv_moved.h"]').count()==1
+    assert p.locator('.fileName[title="实训基地/阶段1/模块A/单元1/实验1/drivers/sub/drv_copy.h"]').count()==0
+    # Copy directory, move/rename directory, then delete copied directory
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers"] .moreAction')
+    p.click('#treeMenu button:has-text("复制目录")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/drivers_dup')
+    p.click('#choices .primary')
+    assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_dup"]').count()==1
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_dup"] .moreAction')
+    p.click('#treeMenu button:has-text("重命名 / 移动目录")')
+    p.fill('#answer','阶段1/模块A/单元1/实验1/drivers_moved')
+    p.click('#choices .primary')
+    assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_moved"]').count()==1
+    assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_dup"]').count()==0
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_moved"] .moreAction')
+    p.click('#treeMenu button:has-text("删除目录")')
+    p.click('#choices .primary')
+    assert p.locator('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验1/drivers_moved"]').count()==0
+    # Workspace search by content & filename (even inside collapsed lazy branch 阶段2!)
+    p.select_option('#wsMode','content')
+    p.fill('#wsQuery','SEARCH_TOKEN_DEV3')
+    assert p.locator('.searchHit').count()>=2
+    p.locator('.searchHit').first.click()
+    assert 'SEARCH_TOKEN_DEV3' in editor()
+    p.select_option('#wsMode','name')
+    p.fill('#wsQuery','实验3/src/main.c')
+    assert p.locator('.searchHit').count()==1
+    p.locator('.searchHit').first.click()
+    assert 'P2^0' in editor()
+    p.fill('#wsQuery','')
+    assert p.is_visible('#files') and p.locator('.fileName[title="实训基地/阶段2/模块B/单元2/实验3/src/main.c"]').count()==1
+    print('PASS file & directory create/rename/move/copy/delete and workspace name/content search')
     p.close()
     browser.close()
     assert not errors,errors

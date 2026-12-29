@@ -50,6 +50,7 @@ import {
   scopeKeyOf,
   underScope,
   locate,
+  collectDirs,
   detectProjects,
   resolveProjectScope,
   scopeFiles,
@@ -59,6 +60,8 @@ import {
   decodeWorkspace,
   appendFolders,
   drawWorkspace,
+  searchWorkspace,
+  drawSearchResults,
 } from './workspace.js';
 import { startEditor } from './editor.js';
 import { initSerial } from './serial.js';
@@ -338,7 +341,101 @@ function selectFile(name, p = project, initial = false) {
   }
   drawFiles();
 }
+function hideTreeMenu() {
+  $('treeMenu').hidden = true;
+}
+function showTreeMenu(items, e) {
+  const menu = $('treeMenu');
+  menu.replaceChildren();
+  for (const item of items) {
+    if (item === '-') {
+      menu.append(el('hr', ''));
+      continue;
+    }
+    const b = el('button', item.danger ? 'danger' : '', item.label);
+    b.role = 'menuitem';
+    b.onclick = () => {
+      hideTreeMenu();
+      item.run();
+    };
+    menu.append(b);
+  }
+  menu.hidden = false;
+  const r = e.currentTarget?.getBoundingClientRect?.();
+  const rawX = e.clientX || (r ? r.right : 40);
+  const rawY = e.clientY || (r ? r.bottom : 80);
+  const x = Math.min(rawX, Math.max(6, window.innerWidth - menu.offsetWidth - 6));
+  const y = Math.min(rawY, Math.max(6, window.innerHeight - menu.offsetHeight - 6));
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+}
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const m = $('treeMenu');
+    if (m && !m.hidden && !m.contains(e.target)) hideTreeMenu();
+  },
+  true,
+);
+function openDirMenu(folder, dirPath, e) {
+  if (isp || buildTask) return;
+  const isPinned = folder === project && scopeMode === 'manual' && activeScope === dirPath;
+  const isRoot = !dirPath;
+  showTreeMenu(
+    [
+      {
+        label: isPinned ? '恢复自动识别项目' : '设为当前编译项目',
+        run: () => pinScope(folder, isPinned ? null : dirPath),
+      },
+      '-',
+      { label: '新建文件', run: () => newFile(null, folder, dirPath) },
+      { label: '新建子目录', run: () => newDir(folder, dirPath) },
+      { label: isRoot ? '重命名文件夹' : '重命名 / 移动目录', run: () => moveDir(folder, dirPath) },
+      { label: '复制目录', run: () => copyDir(folder, dirPath) },
+      '-',
+      {
+        label: isRoot ? '移出工作区' : '删除目录',
+        danger: true,
+        run: () => (isRoot ? removeFolder(folder) : deleteDir(folder, dirPath)),
+      },
+    ],
+    e,
+  );
+}
+function openFileMenu(folder, name, e) {
+  if (isp || buildTask) return;
+  showTreeMenu(
+    [
+      { label: '重命名文件', run: () => newFile(name, folder) },
+      { label: '移动文件', run: () => moveFile(name, folder) },
+      { label: '复制文件', run: () => copyFile(name, folder) },
+      '-',
+      { label: '删除文件', danger: true, run: () => deleteFile(name, folder) },
+    ],
+    e,
+  );
+}
+function runWorkspaceSearch() {
+  const input = $('wsQuery');
+  if (!input) return;
+  const q = input.value.trim();
+  const resBox = $('wsResults');
+  if (!q) {
+    resBox.hidden = true;
+    $('files').hidden = false;
+    return;
+  }
+  const mode = $('wsMode')?.value || 'all';
+  const result = searchWorkspace(folders, q, mode);
+  drawSearchResults(resBox, result, (hit) => {
+    selectFile(hit.file, hit.folder);
+    if (hit.kind === 'content') editor.jump(hit.line);
+  });
+  $('files').hidden = true;
+  resBox.hidden = false;
+}
 function drawFiles() {
+  hideTreeMenu();
   drawScopeSelect();
   drawWorkspace({
     folders,
@@ -354,8 +451,11 @@ function drawFiles() {
     deleteFile,
     remove: removeFolder,
     pinScope,
+    dirMenu: openDirMenu,
+    fileMenu: openFileMenu,
     schedule,
   });
+  if ($('wsQuery')?.value.trim()) runWorkspaceSearch();
   $('empty').hidden = !!active;
   $('editor').hidden = !active;
   $('touchKeys').hidden = !active;
@@ -389,16 +489,52 @@ function closeTab(key) {
     schedule();
   }
 }
-async function newFile(old) {
+function expandAncestors(folder, relPath) {
+  let prefix = folder.name;
+  folded.delete(prefix + '/');
+  for (const part of relPath.split('/')) {
+    if (!part) continue;
+    folded.delete(prefix + '/' + part);
+    prefix += '/' + part;
+  }
+}
+function copySuggestion(name, existing) {
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const occupied = new Set(Object.keys(existing).map((k) => k.toLowerCase()));
+  let i = 1,
+    candidate = stem + '_copy' + ext;
+  while (occupied.has(candidate.toLowerCase())) candidate = stem + '_copy' + ++i + ext;
+  return candidate;
+}
+function copyDirSuggestion(dirPath, existingDirs) {
+  const occupied = new Set([...existingDirs].map((d) => d.toLowerCase()));
+  let i = 1,
+    candidate = dirPath + '_copy';
+  while (occupied.has(candidate.toLowerCase())) candidate = dirPath + '_copy' + ++i;
+  return candidate;
+}
+function resolveTargetFile(raw, defaultFolder) {
+  const clean = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const slash = clean.indexOf('/');
+  if (slash > 0) {
+    const dest = folders.find((f) => f.name === clean.slice(0, slash));
+    if (dest && validPath(clean.slice(slash + 1))) return { folder: dest, file: clean.slice(slash + 1) };
+  }
+  return { folder: defaultFolder, file: clean };
+}
+async function newFile(old, targetFolder = project, prefixDir = '') {
   if (isp || buildTask) return;
-  const p = project;
+  const p = targetFolder || project;
+  const initial = old || (prefixDir ? prefixDir + '/module.c' : 'module.c');
   const name = await ask(
     old ? '重命名文件' : '新建文件',
     '保存到 ' + p.name + '。支持相对路径，如 src/led.c 或 include/led.h。重命名后请同步修改引用。',
     '确定',
-    old || 'module.c',
+    initial,
   );
-  if (!name || name === old || isp || p !== project) return;
+  if (!name || name === old || isp || !folders.includes(p)) return;
   if (!validPath(name)) return toast('请使用简短的相对路径和 .c 或 .h 扩展名。');
   const files = { ...p.files };
   if (old) delete files[old];
@@ -415,14 +551,314 @@ async function newFile(old) {
     const from = keyOf(p, old),
       to = keyOf(p, name);
     tabs = tabs.map((k) => (k === from ? to : k));
+    if (active === from) active = to;
+    if (p.active === old) p.active = name;
     editor.rename(from, to);
+    if (p === project) applyFolder(p, p.active);
   }
   changed();
-  selectFile(name);
+  selectFile(name, p);
 }
-async function deleteFile(name) {
+async function moveFile(file, srcFolder = project) {
+  if (isp || buildTask || !folders.includes(srcFolder) || !Object.hasOwn(srcFolder.files, file)) return;
+  const raw = await ask(
+    '移动文件',
+    '输入新相对路径（同目录如 sub/' +
+      basename(file) +
+      '，跨工作区目录可写 目标文件夹/' +
+      basename(file) +
+      '）。',
+    '移动',
+    file,
+  );
+  if (!raw || isp || !folders.includes(srcFolder)) return;
+  const { folder: dstFolder, file: dstFile } = resolveTargetFile(raw, srcFolder);
+  if (dstFolder === srcFolder && dstFile === file) return;
+  if (!validPath(dstFile)) return toast('目标路径无效，请使用简短的 .c 或 .h 路径。');
+  if (dstFolder !== srcFolder && Object.keys(srcFolder.files).length <= 1)
+    return toast('不能移空最后一个文件，请先保留至少一个文件或直接复制。');
+  if (Object.hasOwn(dstFolder.files, dstFile)) return toast('目标位置已存在同名文件。');
+  const nextFolders = folders.map((f) => {
+    if (f === srcFolder && f === dstFolder) {
+      const files = { ...f.files };
+      delete files[file];
+      files[dstFile] = f.files[file];
+      return { ...f, files };
+    }
+    if (f === srcFolder) {
+      const files = { ...f.files };
+      delete files[file];
+      return { ...f, files };
+    }
+    if (f === dstFolder) {
+      return { ...f, files: { ...f.files, [dstFile]: srcFolder.files[file] } };
+    }
+    return f;
+  });
+  try {
+    for (const f of nextFolders) if (f === srcFolder || f === dstFolder) checkFolder(f.files, true);
+    checkSpace(nextFolders);
+  } catch (e) {
+    return toastError(e);
+  }
+  const content = srcFolder.files[file];
+  delete srcFolder.files[file];
+  dstFolder.files[dstFile] = content;
+  if (srcFolder.active === file) srcFolder.active = Object.keys(srcFolder.files)[0];
+  const from = keyOf(srcFolder, file),
+    to = keyOf(dstFolder, dstFile);
+  tabs = tabs.map((k) => (k === from ? to : k));
+  if (active === from) active = to;
+  editor.rename(from, to);
+  dstFolder.active = dstFile;
+  applyFolder(dstFolder, dstFile);
+  changed();
+  selectFile(dstFile, dstFolder);
+  toast('已移动到 ' + to);
+}
+async function copyFile(file, srcFolder = project) {
+  if (isp || buildTask || !folders.includes(srcFolder) || !Object.hasOwn(srcFolder.files, file)) return;
+  const raw = await ask(
+    '复制文件',
+    '输入副本路径（支持同目录相对路径或 目标文件夹/相对路径）。',
+    '复制',
+    copySuggestion(file, srcFolder.files),
+  );
+  if (!raw || isp || !folders.includes(srcFolder)) return;
+  const { folder: dstFolder, file: dstFile } = resolveTargetFile(raw, srcFolder);
+  if (!validPath(dstFile)) return toast('副本路径无效，请使用简短的 .c 或 .h 路径。');
+  if (Object.hasOwn(dstFolder.files, dstFile)) return toast('目标位置已存在同名文件。');
+  const files = { ...dstFolder.files, [dstFile]: srcFolder.files[file] };
+  try {
+    checkFolder(files, true);
+    checkSpace(folders.map((f) => (f === dstFolder ? { ...dstFolder, files } : f)));
+  } catch (e) {
+    return toastError(e);
+  }
+  dstFolder.files = files;
+  changed();
+  selectFile(dstFile, dstFolder);
+  toast('已复制到 ' + keyOf(dstFolder, dstFile));
+}
+async function newDir(folder = project, parentPath = '') {
+  if (isp || buildTask || !folders.includes(folder)) return;
+  const raw = await ask(
+    '新建子目录',
+    '在 ' + folder.name + ' 中新建目录，支持多级路径（如 a/b/c）。',
+    '新建',
+    parentPath ? parentPath + '/sub' : 'sub',
+  );
+  if (!raw || isp || !folders.includes(folder)) return;
+  const dir = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!validDirPath(dir)) return toast('目录路径无效或层级超过上限（最多 12 层）。');
+  const dirs = collectDirs(folder);
+  const lower = dir.toLowerCase();
+  if ([...dirs].some((d) => d.toLowerCase() === lower)) return toast('该目录已存在。');
+  if (Object.keys(folder.files).some((f) => f.toLowerCase() === lower)) return toast('目录与现有文件重名。');
+  folder.dirs = [...new Set([...(folder.dirs || []), dir])];
+  expandAncestors(folder, dir);
+  drawFiles();
+  schedule();
+  toast('已新建目录 ' + keyOf(folder, dir));
+}
+async function moveDir(folder = project, dirPath = '') {
+  if (isp || buildTask || !folders.includes(folder)) return;
+  if (!dirPath) {
+    const next = await ask('重命名文件夹', '修改工作区根目录名称。', '确定', folder.name);
+    if (!next || next === folder.name || isp || !folders.includes(folder)) return;
+    if (!validFolder.test(next) || safeTitle(next) !== next) return toast('请使用简短的文件夹名称。');
+    if (folders.some((f) => f !== folder && f.name.toLowerCase() === next.toLowerCase()))
+      return toast('已存在同名工作区目录。');
+    const oldPrefix = folder.name + '/',
+      newPrefix = next + '/';
+    for (const f of Object.keys(folder.files)) editor.rename(oldPrefix + f, newPrefix + f);
+    tabs = tabs.map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k));
+    folded = new Set([...folded].map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k)));
+    if (active.startsWith(oldPrefix)) active = newPrefix + active.slice(oldPrefix.length);
+    folder.name = next;
+    changed();
+    applyFolder(folder, folder.active);
+    drawFiles();
+    return;
+  }
+  const raw = await ask(
+    '重命名 / 移动目录',
+    '输入 ' + folder.name + ' 内的新目录路径，目录下全部源码和子目录将同步移动。',
+    '确定',
+    dirPath,
+  );
+  if (!raw || isp || !folders.includes(folder)) return;
+  const next = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (next === dirPath) return;
+  if (!validDirPath(next)) return toast('目标目录路径无效或层级超限。');
+  if (next.toLowerCase().startsWith(dirPath.toLowerCase() + '/')) return toast('不能将目录移动到自身子目录内。');
+  const existingDirs = collectDirs(folder);
+  const nextLower = next.toLowerCase();
+  if ([...existingDirs].some((d) => d.toLowerCase() === nextLower)) return toast('目标目录已存在。');
+  if (Object.keys(folder.files).some((f) => f.toLowerCase() === nextLower)) return toast('目标路径与现有文件重名。');
+  const rewrite = (p) => (p === dirPath ? next : p.startsWith(dirPath + '/') ? next + p.slice(dirPath.length) : p);
+  const nextFiles = {};
+  const renames = [];
+  for (const [k, v] of Object.entries(folder.files)) {
+    const nk = rewrite(k);
+    nextFiles[nk] = v;
+    if (nk !== k) renames.push([k, nk]);
+  }
+  try {
+    checkFolder(nextFiles, true);
+    checkSpace(folders.map((f) => (f === folder ? { ...folder, files: nextFiles } : f)));
+  } catch (e) {
+    return toastError(e);
+  }
+  folder.files = nextFiles;
+  if (Array.isArray(folder.dirs)) folder.dirs = [...new Set(folder.dirs.map(rewrite).filter(validDirPath))];
+  if (Array.isArray(folder.manifests)) folder.manifests = [...new Set(folder.manifests.map(rewrite))];
+  if (folder.configs) {
+    const nc = {};
+    for (const [k, v] of Object.entries(folder.configs)) nc[rewrite(k)] = v;
+    folder.configs = nc;
+  }
+  if (folder.manualProject) folder.manualProject = rewrite(folder.manualProject);
+  folder.active = rewrite(folder.active);
+  for (const [oldF, newF] of renames) {
+    const from = keyOf(folder, oldF),
+      to = keyOf(folder, newF);
+    tabs = tabs.map((k) => (k === from ? to : k));
+    if (active === from) active = to;
+    editor.rename(from, to);
+  }
+  const fPrefix = folder.name + '/';
+  folded = new Set(
+    [...folded].map((k) => (k.startsWith(fPrefix) ? fPrefix + rewrite(k.slice(fPrefix.length)) : k)),
+  );
+  expandAncestors(folder, next);
+  changed();
+  if (folder === project) applyFolder(folder, folder.active);
+  drawFiles();
+  toast('已移动目录到 ' + keyOf(folder, next));
+}
+async function copyDir(folder = project, dirPath = '') {
+  if (isp || buildTask || !folders.includes(folder)) return;
+  if (!dirPath) {
+    const name = await ask('复制文件夹', '在工作区创建该目录的完整副本。', '复制', uniqueName(folder.name + '_copy', folders));
+    if (!name || isp || !folders.includes(folder)) return;
+    if (!validFolder.test(name) || safeTitle(name) !== name) return toast('请使用简短的文件夹名称。');
+    const clone = JSON.parse(JSON.stringify(folder));
+    clone.name = name;
+    try {
+      folders = appendFolders(folders, [clone], ispPrefs.chip, ispPrefs.soft);
+      selectFile(clone.active, clone);
+      persist();
+      toast('已复制目录 ' + clone.name);
+    } catch (e) {
+      toastError(e);
+    }
+    return;
+  }
+  const dirs = collectDirs(folder);
+  const raw = await ask('复制目录', '输入 ' + folder.name + ' 内的目标目录路径。', '复制', copyDirSuggestion(dirPath, dirs));
+  if (!raw || isp || !folders.includes(folder)) return;
+  const dest = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!validDirPath(dest)) return toast('目标目录路径无效或层级超限。');
+  if (dest.toLowerCase() === dirPath.toLowerCase() || dest.toLowerCase().startsWith(dirPath.toLowerCase() + '/'))
+    return toast('不能复制到自身目录内。');
+  if ([...dirs].some((d) => d.toLowerCase() === dest.toLowerCase())) return toast('目标目录已存在。');
+  const nextFiles = { ...folder.files };
+  for (const [k, v] of Object.entries(folder.files)) {
+    if (k.startsWith(dirPath + '/')) nextFiles[dest + k.slice(dirPath.length)] = v;
+  }
+  const nextDirs = [...(folder.dirs || [])];
+  if (nextDirs.includes(dirPath) || Object.keys(nextFiles).length === Object.keys(folder.files).length) nextDirs.push(dest);
+  for (const d of folder.dirs || []) {
+    if (d.startsWith(dirPath + '/')) nextDirs.push(dest + d.slice(dirPath.length));
+  }
+  try {
+    checkFolder(nextFiles, true);
+    checkSpace(folders.map((f) => (f === folder ? { ...folder, files: nextFiles, dirs: nextDirs } : f)));
+  } catch (e) {
+    return toastError(e);
+  }
+  folder.files = nextFiles;
+  if (nextDirs.length) folder.dirs = [...new Set(nextDirs)];
+  if (Array.isArray(folder.manifests)) {
+    const added = folder.manifests
+      .filter((m) => m === dirPath || m.startsWith(dirPath + '/'))
+      .map((m) => (m === dirPath ? dest : dest + m.slice(dirPath.length)));
+    if (added.length) folder.manifests = [...new Set([...folder.manifests, ...added])];
+  }
+  if (folder.configs) {
+    for (const [k, v] of Object.entries(folder.configs)) {
+      if (k === dirPath || k.startsWith(dirPath + '/')) {
+        folder.configs[k === dirPath ? dest : dest + k.slice(dirPath.length)] = { ...v };
+      }
+    }
+  }
+  expandAncestors(folder, dest);
+  changed();
+  drawFiles();
+  toast('已复制目录到 ' + keyOf(folder, dest));
+}
+async function deleteDir(folder = project, dirPath = '') {
+  if (isp || buildTask || !folders.includes(folder) || !dirPath) return;
+  const affected = Object.keys(folder.files).filter((f) => f.startsWith(dirPath + '/'));
+  if (affected.length >= Object.keys(folder.files).length)
+    return toast('该目录包含全部源码，请直接移出整个工作区文件夹。');
+  if (
+    !(await ask(
+      '删除目录 ' + dirPath + '？',
+      '将删除目录内 ' + affected.length + ' 个工作区文件及编辑记录，原磁盘文件不受影响。',
+      '删除',
+    )) ||
+    isp ||
+    !folders.includes(folder)
+  )
+    return;
+  for (const f of affected) {
+    const k = keyOf(folder, f);
+    delete folder.files[f];
+    editor.forget(k);
+    tabs = tabs.filter((t) => t !== k);
+    if (active === k) active = '';
+  }
+  if (Array.isArray(folder.dirs))
+    folder.dirs = folder.dirs.filter((d) => d !== dirPath && !d.startsWith(dirPath + '/'));
+  if (Array.isArray(folder.manifests))
+    folder.manifests = folder.manifests.filter((m) => m !== dirPath && !m.startsWith(dirPath + '/'));
+  if (folder.configs) {
+    for (const k of Object.keys(folder.configs)) {
+      if (k === dirPath || k.startsWith(dirPath + '/')) delete folder.configs[k];
+    }
+  }
+  const fPrefix = folder.name + '/';
+  folded = new Set(
+    [...folded].filter(
+      (k) => !(k === fPrefix + dirPath || k.startsWith(fPrefix + dirPath + '/')),
+    ),
+  );
+  if (folder.projectMode === 'manual' && (folder.manualProject === dirPath || folder.manualProject.startsWith(dirPath + '/'))) {
+    folder.projectMode = 'auto';
+    folder.manualProject = '';
+  }
+  if (!Object.hasOwn(folder.files, folder.active)) folder.active = Object.keys(folder.files)[0];
+  changed();
+  if (!active) {
+    const next = locate(folders, tabs.at(-1));
+    if (next) selectFile(next.file, next.folder);
+    else {
+      applyFolder(folder, folder.active);
+      editor.show('', '');
+      drawFiles();
+    }
+  } else {
+    if (folder === project) applyFolder(folder, project.active);
+    drawFiles();
+  }
+  toast('已删除目录 ' + dirPath);
+}
+async function deleteFile(name, targetFolder = project) {
   if (isp || buildTask) return;
-  const p = project;
+  const p = targetFolder || project;
+  if (!folders.includes(p) || !Object.hasOwn(p.files, name)) return;
   if (Object.keys(p.files).length === 1) return toast('最后一个文件可随文件夹一起移出工作区。');
   if (
     !(await ask(
@@ -431,7 +867,7 @@ async function deleteFile(name) {
       '删除',
     )) ||
     isp ||
-    p !== project
+    !folders.includes(p)
   )
     return;
   const key = keyOf(p, name);
@@ -1110,6 +1546,15 @@ $('scopeSelect').onchange = () => {
   const target = folders.find((f) => f.name === fname);
   if (target) pinScope(target, sc);
 };
+$('wsQuery').oninput = runWorkspaceSearch;
+$('wsMode').onchange = runWorkspaceSearch;
+$('wsQuery').onkeydown = (e) => {
+  if (e.key === 'Escape' && $('wsQuery').value) {
+    e.stopPropagation();
+    $('wsQuery').value = '';
+    runWorkspaceSearch();
+  }
+};
 $('soft').onchange = async () => {
   const choice = $('soft').value;
   const external = !!firmware?.manual;
@@ -1215,8 +1660,9 @@ document.addEventListener(
       e.preventDefault();
       dismissMenu();
       $('focus').click();
-    } else if (k === 'escape' && dismissMenu(true)) {
+    } else if (k === 'escape' && (!$('treeMenu').hidden || dismissMenu(true))) {
       e.preventDefault();
+      hideTreeMenu();
     } else if (k === 'f7') {
       dismissMenu();
       e.preventDefault();

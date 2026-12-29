@@ -314,6 +314,44 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.fill('#wsQuery','')
     assert p.is_visible('#files') and p.locator('.fileName[title="实训基地/阶段2/模块B/单元2/实验3/src/main.c"]').count()==1
     print('PASS file & directory create/rename/move/copy/delete and workspace name/content search')
+    # Dirty (*) indicator, close/exit protection, save clears (*), recent workspaces restore + ISP prefs preserved.
+    edit(src(5))
+    assert p.locator('.tab.current.dirty .dirtyMark').count()==1
+    assert p.locator('.file.active.dirty .dirtyMark').count()==1
+    # Exit reminder (beforeunload) fires when unsaved edits exist.
+    assert p.evaluate("(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()") is True
+    # Closing a dirty tab shows reminder toast, retains (*) in tree, and preserves edit on reopen.
+    p.click('.tab.current .closeTab')
+    assert '未保存' in p.inner_text('#toast')
+    assert p.locator('.file.dirty[data-key="实训基地/阶段2/模块B/单元2/实验3/src/main.c"] .dirtyMark').count()==1
+    p.click('.fileName[title="实训基地/阶段2/模块B/单元2/实验3/src/main.c"]')
+    assert 'P2^5' in editor() and p.locator('.tab.current.dirty .dirtyMark').count()==1
+    # Recent workspaces menu lists prior workspace; switching while dirty prompts confirmation!
+    p.click('#recentBtn')
+    assert p.is_visible('#recentMenu') and p.locator('#recentMenu .recentItem:enabled').count()>=1
+    p.locator('#recentMenu .recentItem:enabled').first.click()
+    assert p.is_visible('#veil') and '未保存' in p.inner_text('#explain')
+    p.click('#choices .subtle:has-text("取消")')
+    assert '实训基地' in p.inner_text('#files')
+    # Save clears (*) and disables beforeunload block, then switch to recent workspace & reload!
+    p.click('#save')
+    assert p.locator('.dirtyMark').count()==0
+    assert p.evaluate("(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })()") is False
+    p.click('#recentBtn')
+    p.locator('#recentMenu .recentItem:enabled').first.click()
+    assert p.is_disabled('#exportHex')
+    assert p.input_value('#chip')==str(0xf104) and p.input_value('#rate')=='57600'
+    # Switch back to the training workspace from recent and verify state + recent persist across reload.
+    p.click('#recentBtn')
+    p.locator('#recentMenu .recentItem[data-recent-id*="实训基地"]').click()
+    assert p.locator('[data-path="实训基地/"]').count()==1 and p.is_disabled('#exportHex')
+    reload()
+    assert p.locator('[data-path="实训基地/"]').count()==1
+    draft_obj=p.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2'))")
+    assert len(draft_obj.get('recent',[]))>=2
+    for rec in draft_obj['recent']:
+        assert 'firmware' not in rec and 'confirm' not in rec and 'installed' not in rec
+    print('PASS dirty (*) indicator, close/exit guard, recent workspace switch/restore and draft safety')
     p.close()
     browser.close()
     assert not errors,errors

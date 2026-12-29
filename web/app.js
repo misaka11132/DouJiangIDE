@@ -72,6 +72,8 @@ let project = fresh(),
   folders = [project],
   tabs = [],
   folded = new Set(),
+  unsaved = new Set(),
+  recentWorkspaces = [],
   active = '',
   activeScope = '',
   scopeMode = 'auto',
@@ -135,6 +137,8 @@ const editor = startEditor(
   (name, s) => {
     if (!name || name !== active) return;
     project.files[project.active] = s;
+    unsaved.add(active);
+    syncDirtyMarks();
     changed();
   },
   (l, c) => text('pos', '行 ' + l + '，列 ' + c),
@@ -145,6 +149,182 @@ const editor = startEditor(
     return { name: activeScopeKey(), files, active: Object.hasOwn(files, rel) ? rel : '' };
   },
 );
+function syncDirtyMarks() {
+  for (const tab of $('tabs').querySelectorAll('.tab[data-key]')) {
+    const k = tab.dataset.key;
+    const isDirty = unsaved.has(k);
+    tab.classList.toggle('dirty', isDirty);
+    const btn = tab.querySelector('.tabName');
+    if (btn) {
+      btn.title = k;
+      btn.setAttribute('aria-label', k + (isDirty ? '（未保存）' : ''));
+      let mark = btn.querySelector('.dirtyMark');
+      if (isDirty && !mark) {
+        mark = el('span', 'dirtyMark', '*');
+        const small = btn.querySelector('small');
+        if (small) btn.insertBefore(mark, small);
+        else btn.append(mark);
+      } else if (!isDirty && mark) mark.remove();
+    }
+  }
+  for (const row of $('files').querySelectorAll('.file[data-key]')) {
+    const k = row.dataset.key;
+    const isDirty = unsaved.has(k);
+    row.classList.toggle('dirty', isDirty);
+    const btn = row.querySelector('.fileName');
+    if (btn) {
+      let mark = btn.querySelector('.dirtyMark');
+      if (isDirty && !mark) btn.append(el('span', 'dirtyMark', '*'));
+      else if (!isDirty && mark) mark.remove();
+    }
+  }
+  $('save').title = unsaved.size ? '保存草稿（' + unsaved.size + ' 个未保存）  Ctrl+S' : '保存草稿  Ctrl+S';
+}
+function workspaceId(list = folders) {
+  return list.map((f) => f.name).join(' + ').slice(0, 120) || 'C51_Project';
+}
+function recordRecent() {
+  const id = workspaceId(folders);
+  const entry = {
+    id,
+    label: id,
+    folderCount: folders.length,
+    fileCount: folders.reduce((s, f) => s + Object.keys(f.files).length, 0),
+    scope: activeScopeKey(),
+    updatedAt: Date.now(),
+    snapshot: {
+      folders: JSON.parse(JSON.stringify(folders)),
+      current: project.name,
+      activeKey: active,
+      tabs: tabs.slice(),
+      folded: [...folded],
+      views: editor.snapshot(),
+    },
+  };
+  recentWorkspaces = [entry, ...recentWorkspaces.filter((r) => r.id !== id)].slice(0, 6);
+}
+function sanitizeRecent(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list.slice(0, 6)) {
+    if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.length) continue;
+    const snap = item.snapshot && typeof item.snapshot === 'object' ? item.snapshot : null;
+    if (!snap || !Array.isArray(snap.folders) || !snap.folders.length) continue;
+    out.push({
+      id: item.id.slice(0, 120),
+      label: String(item.label || item.id).slice(0, 120),
+      folderCount: Number(item.folderCount) || snap.folders.length,
+      fileCount: Number(item.fileCount) || 0,
+      scope: String(item.scope || '').slice(0, 160),
+      updatedAt: Number(item.updatedAt) || 0,
+      snapshot: snap,
+    });
+  }
+  return out;
+}
+function hideRecentMenu() {
+  const menu = $('recentMenu');
+  if (menu) menu.hidden = true;
+  $('recentBtn')?.setAttribute('aria-expanded', 'false');
+}
+function openRecentMenu() {
+  const menu = $('recentMenu');
+  const trigger = $('recentBtn');
+  if (!menu || !trigger) return;
+  const open = !menu.hidden;
+  dismissMenu();
+  hideTreeMenu();
+  hideRecentMenu();
+  if (open) return;
+  menu.replaceChildren(el('h3', '', '最近工作区'));
+  const curId = workspaceId(folders);
+  if (!recentWorkspaces.length) {
+    menu.append(el('p', '', '暂无最近工作区记录。保存或打开实训目录后会自动记住。'));
+  } else {
+    for (const item of recentWorkspaces) {
+      const b = el('button', 'recentItem');
+      b.dataset.recentId = item.id;
+      const top = el('div', 'recentTitle');
+      top.append(el('span', '', item.label));
+      if (item.id === curId) top.append(el('small', '', '当前'));
+      const meta = el(
+        'div',
+        'recentMeta',
+        item.folderCount + ' 个目录 · ' + item.fileCount + ' 个文件' + (item.scope ? ' · ' + item.scope : ''),
+      );
+      b.append(top, meta);
+      b.disabled = item.id === curId;
+      b.onclick = () => {
+        hideRecentMenu();
+        restoreRecent(item.id);
+      };
+      menu.append(b);
+    }
+    menu.append(el('hr', ''));
+    const clearBtn = el('button', '', '清空最近记录');
+    clearBtn.onclick = () => {
+      recentWorkspaces = [];
+      hideRecentMenu();
+      schedule();
+      toast('已清空最近工作区记录');
+    };
+    menu.append(clearBtn);
+  }
+  menu.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  const rect = trigger.getBoundingClientRect(),
+    bounds = $('ide').getBoundingClientRect();
+  menu.style.left = Math.min(Math.max(bounds.left + 6, rect.left), bounds.right - menu.offsetWidth - 6) + 'px';
+  menu.style.top = rect.bottom + 5 + 'px';
+  menu.style.maxHeight = bounds.bottom - rect.bottom - 12 + 'px';
+}
+async function restoreRecent(id) {
+  if (isp || buildTask) return toast('请等待当前操作结束后切换工作区。');
+  const entry = recentWorkspaces.find((r) => r.id === id);
+  if (!entry?.snapshot) return toast('该最近工作区记录不可用。');
+  if (unsaved.size > 0) {
+    const names = [...unsaved].slice(0, 3).map(basename).join('、');
+    const choice = await ask(
+      '切换最近工作区？',
+      '当前工作区有 ' +
+        unsaved.size +
+        ' 个未保存文件（' +
+        names +
+        (unsaved.size > 3 ? ' 等' : '') +
+        '）。切换前会将当前工作区存入最近记录。',
+      '保存并切换',
+      null,
+      '保留草稿直接切换',
+    );
+    if (!choice || isp || buildTask) return;
+    if (choice === true) {
+      unsaved.clear();
+      syncDirtyMarks();
+    }
+  }
+  recordRecent();
+  try {
+    const cloned = JSON.parse(JSON.stringify(entry.snapshot));
+    const w = decodeWorkspace(cloned, getChip);
+    stopCompile();
+    firmware = null;
+    rev++;
+    unsaved.clear();
+    ({ project, folders, tabs, folded } = w);
+    active = '';
+    editor.restoreViews(cloned.views);
+    editor.show('', '', true);
+    applyFolder(project, w.active || project.active);
+    if (w.active) selectFile(w.active, project, true);
+    else drawFiles();
+    recordRecent();
+    persist(false);
+    log('已切换到最近工作区  ' + entry.label + '  ·  ISP 偏好已保留', 'ok');
+    toast('已切换到工作区：' + entry.label);
+  } catch (e) {
+    toastError(e);
+  }
+}
 function toastError(e) {
   const msg = e?.message || String(e);
   toast(msg);
@@ -153,18 +333,25 @@ function toastError(e) {
 function save(show = false) {
   clearTimeout(autoSave);
   try {
-    const content = JSON.stringify({
+    const base = {
       folders,
       current: project.name,
       activeKey: active,
       tabs,
       folded: [...folded],
+      unsaved: [...unsaved],
       font,
       palette,
       layout: getLayout(),
       isp: ispPrefs,
       views: editor.snapshot(),
-    });
+    };
+    let rec = recentWorkspaces.slice(0, 6);
+    let content = JSON.stringify({ ...base, recent: rec });
+    while (content.length > 1100000 && rec.length) {
+      rec = rec.slice(0, -1);
+      content = JSON.stringify({ ...base, recent: rec });
+    }
     if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
     if (native) {
       if (!post('draft', { body: content })) throw Error('保存失败，请立即备份工作区 ZIP。');
@@ -180,7 +367,7 @@ function save(show = false) {
 }
 function saved() {
   if (dirty || buildTask) return;
-  text('state', '本地草稿已保存');
+  text('state', unsaved.size ? '已自动留存草稿 · ' + unsaved.size + ' 未保存' : '本地草稿已保存');
 }
 function schedule() {
   clearTimeout(autoSave);
@@ -190,6 +377,11 @@ function schedule() {
 }
 function persist(show = false) {
   dirty = false;
+  if (show) {
+    unsaved.clear();
+    recordRecent();
+    syncDirtyMarks();
+  }
   save(show);
 }
 function prefs() {
@@ -216,6 +408,10 @@ function recover(content) {
       font = Math.min(24, Math.max(12, +state.font || 16));
       palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
       ispPrefs = normalizeIspPrefs(state.isp, project);
+      unsaved = new Set(
+        (Array.isArray(state.unsaved) ? state.unsaved : []).filter((k) => locate(folders, k)),
+      );
+      recentWorkspaces = sanitizeRecent(state.recent);
       editor.restoreViews(state.views);
       restoreLayout(state.layout);
     } catch {
@@ -374,6 +570,8 @@ document.addEventListener(
   (e) => {
     const m = $('treeMenu');
     if (m && !m.hidden && !m.contains(e.target)) hideTreeMenu();
+    const r = $('recentMenu');
+    if (r && !r.hidden && !r.contains(e.target) && !$('recentBtn')?.contains(e.target)) hideRecentMenu();
   },
   true,
 );
@@ -445,6 +643,7 @@ function drawFiles() {
     active,
     tabs,
     folded,
+    unsaved,
     select: selectFile,
     close: closeTab,
     rename: newFile,
@@ -460,6 +659,7 @@ function drawFiles() {
   $('editor').hidden = !active;
   $('touchKeys').hidden = !active;
   if (!active) text('pos', '');
+  syncDirtyMarks();
   update();
 }
 function chooseNext(index) {
@@ -481,7 +681,12 @@ function closeTab(key) {
   if (isp) return;
   const index = tabs.indexOf(key);
   if (index < 0) return;
+  const hadUnsaved = unsaved.has(key);
   tabs.splice(index, 1);
+  if (hadUnsaved) {
+    persist(false);
+    toast('「' + basename(key) + '」有未保存改动（已留存本地草稿，可随时重开或按 Ctrl+S 保存）');
+  }
   // Source and its undo history stay in the workspace.
   if (active === key) chooseNext(index);
   else {
@@ -551,6 +756,10 @@ async function newFile(old, targetFolder = project, prefixDir = '') {
     const from = keyOf(p, old),
       to = keyOf(p, name);
     tabs = tabs.map((k) => (k === from ? to : k));
+    if (unsaved.has(from)) {
+      unsaved.delete(from);
+      unsaved.add(to);
+    }
     if (active === from) active = to;
     if (p.active === old) p.active = name;
     editor.rename(from, to);
@@ -608,6 +817,10 @@ async function moveFile(file, srcFolder = project) {
   const from = keyOf(srcFolder, file),
     to = keyOf(dstFolder, dstFile);
   tabs = tabs.map((k) => (k === from ? to : k));
+  if (unsaved.has(from)) {
+    unsaved.delete(from);
+    unsaved.add(to);
+  }
   if (active === from) active = to;
   editor.rename(from, to);
   dstFolder.active = dstFile;
@@ -673,6 +886,7 @@ async function moveDir(folder = project, dirPath = '') {
       newPrefix = next + '/';
     for (const f of Object.keys(folder.files)) editor.rename(oldPrefix + f, newPrefix + f);
     tabs = tabs.map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k));
+    unsaved = new Set([...unsaved].map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k)));
     folded = new Set([...folded].map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k)));
     if (active.startsWith(oldPrefix)) active = newPrefix + active.slice(oldPrefix.length);
     folder.name = next;
@@ -724,6 +938,10 @@ async function moveDir(folder = project, dirPath = '') {
     const from = keyOf(folder, oldF),
       to = keyOf(folder, newF);
     tabs = tabs.map((k) => (k === from ? to : k));
+    if (unsaved.has(from)) {
+      unsaved.delete(from);
+      unsaved.add(to);
+    }
     if (active === from) active = to;
     editor.rename(from, to);
   }
@@ -803,10 +1021,20 @@ async function deleteDir(folder = project, dirPath = '') {
   const affected = Object.keys(folder.files).filter((f) => f.startsWith(dirPath + '/'));
   if (affected.length >= Object.keys(folder.files).length)
     return toast('该目录包含全部源码，请直接移出整个工作区文件夹。');
+  const dirtyAffected = affected.filter((f) => unsaved.has(keyOf(folder, f)));
   if (
     !(await ask(
       '删除目录 ' + dirPath + '？',
-      '将删除目录内 ' + affected.length + ' 个工作区文件及编辑记录，原磁盘文件不受影响。',
+      (dirtyAffected.length
+        ? '注意：包含 ' +
+          dirtyAffected.length +
+          ' 个未保存文件（' +
+          dirtyAffected.slice(0, 3).map(basename).join('、') +
+          '）。\n'
+        : '') +
+        '将删除目录内 ' +
+        affected.length +
+        ' 个工作区文件及编辑记录，原磁盘文件不受影响。',
       '删除',
     )) ||
     isp ||
@@ -816,6 +1044,7 @@ async function deleteDir(folder = project, dirPath = '') {
   for (const f of affected) {
     const k = keyOf(folder, f);
     delete folder.files[f];
+    unsaved.delete(k);
     editor.forget(k);
     tabs = tabs.filter((t) => t !== k);
     if (active === k) active = '';
@@ -872,6 +1101,7 @@ async function deleteFile(name, targetFolder = project) {
     return;
   const key = keyOf(p, name);
   delete p.files[name];
+  unsaved.delete(key);
   if (p.active === name) p.active = Object.keys(p.files)[0];
   editor.forget(key);
   changed();
@@ -880,19 +1110,27 @@ async function deleteFile(name, targetFolder = project) {
 }
 async function removeFolder(p) {
   if (isp || buildTask) return;
+  const prefix = p.name + '/';
+  const dirtyInFolder = [...unsaved].filter((k) => k.startsWith(prefix));
   if (
     !(await ask(
       '移出 ' + p.name + '？',
-      '将移除工作区里的全部草稿和标签。未导出的改动会丢失，原目录不会被删除。',
+      (dirtyInFolder.length
+        ? '注意：该目录包含 ' +
+          dirtyInFolder.length +
+          ' 个未保存文件（' +
+          dirtyInFolder.slice(0, 3).map(basename).join('、') +
+          '）。\n'
+        : '') + '将移除工作区里的全部草稿和标签。未导出的改动会丢失，原目录不会被删除。',
       '移出',
     )) ||
     isp
   )
     return;
-  const prefix = p.name + '/';
   const wasCurrent = p === project;
   folders = folders.filter((f) => f !== p);
   tabs = tabs.filter((k) => !k.startsWith(prefix));
+  unsaved = new Set([...unsaved].filter((k) => !k.startsWith(prefix)));
   folded = new Set([...folded].filter((k) => !k.startsWith(prefix)));
   for (const n of Object.keys(p.files)) editor.forget(keyOf(p, n));
   if (!folders.length) folders.push(fresh());
@@ -1045,6 +1283,7 @@ async function importFiles(items, folder = false, wholeTree = false) {
         return;
       }
     }
+    if (!bare) recordRecent();
     folders = appendFolders(folders, batch, ispPrefs.chip, ispPrefs.soft);
     for (const f of batch) {
       const names = Object.keys(f.files);
@@ -1052,6 +1291,7 @@ async function importFiles(items, folder = false, wholeTree = false) {
       if (wholeTree || names.length > 10 || maxSeg >= 4) autoFoldLargeFolder(f, folded, f.active);
     }
     selectFile(p.active, p);
+    recordRecent();
     persist();
     panel(false);
     const detectedCount = batch.reduce((s, x) => s + detectProjects(x).length, 0);
@@ -1171,6 +1411,7 @@ function update() {
     'newTab',
     'openFolder',
     'openWorkspace',
+    'recentBtn',
     'scopeSelect',
     'soft',
     'add',
@@ -1586,6 +1827,7 @@ $('soft').onchange = async () => {
 };
 on('openFolder', () => openFolder(false));
 on('openWorkspace', () => openFolder(true));
+on('recentBtn', openRecentMenu);
 on('showFiles', () => {
   showTree();
   folded.clear();
@@ -1660,9 +1902,10 @@ document.addEventListener(
       e.preventDefault();
       dismissMenu();
       $('focus').click();
-    } else if (k === 'escape' && (!$('treeMenu').hidden || dismissMenu(true))) {
+    } else if (k === 'escape' && (!$('treeMenu').hidden || !$('recentMenu').hidden || dismissMenu(true))) {
       e.preventDefault();
       hideTreeMenu();
+      hideRecentMenu();
     } else if (k === 'f7') {
       dismissMenu();
       e.preventDefault();
@@ -1689,6 +1932,13 @@ document.addEventListener(
   },
   true,
 );
+window.addEventListener('beforeunload', (e) => {
+  if (dirty) persist();
+  if (unsaved.size > 0 || dirty) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 window.addEventListener('pagehide', () => {
   if (dirty) persist();
 });

@@ -686,6 +686,44 @@ article,
 #treeMenu button.danger {
   color: var(--red);
 }
+.dirtyMark {
+  color: var(--orange);
+  font-weight: 700;
+  margin-left: 3px;
+  flex-shrink: 0;
+}
+#recentMenu {
+  width: min(272px, calc(100% - 14px));
+}
+#recentMenu .recentItem {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: auto;
+  padding: 7px 10px;
+  gap: 2px;
+}
+#recentMenu .recentMeta {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+  text-align: left;
+}
+#recentMenu .recentTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+#recentMenu .recentTitle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #tree > .config,
 #fileActions {
   flex-shrink: 0;

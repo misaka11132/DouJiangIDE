@@ -41,11 +41,13 @@
     <p id="exportNote"></p>
   </div>
   <div id="themes" class="fly" hidden aria-label="配色主题"><h3>配色主题</h3></div>
+  <div id="recentMenu" class="fly" hidden aria-label="最近工作区"></div>
   <div id="treeMenu" class="fly" role="menu" hidden aria-label="文件与目录操作"></div>
   <main>
     <div id="shade"></div>
     <aside id="tree">
       <div class="sectionHead"><strong>工作区</strong><div class="grow"></div>
+        <button id="recentBtn" class="icon" title="最近工作区" aria-expanded="false" aria-controls="recentMenu"><i data-i="History"></i></button>
         <button id="newProject" class="icon" title="新建文件夹"><i data-i="FolderPlus"></i></button>
         <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
         <button id="hideTree" title="向左收起工作区" class="icon narrow"><i data-i="ChevronLeft"></i></button>

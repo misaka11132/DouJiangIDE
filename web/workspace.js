@@ -355,11 +355,16 @@ function branch(node, folder, path, index, view, depth, detected) {
       const fkey = keyOf(folder, name);
       const selected = view.active === fkey;
       const fileInScope = isCurrentFolder && underScope(name, view.scope);
-      const line = el('div', 'file' + (selected ? ' active' : '') + (fileInScope ? ' inScope' : ''));
+      const line = el(
+        'div',
+        'file' + (selected ? ' active' : '') + (fileInScope ? ' inScope' : '') + (view.unsaved?.has(fkey) ? ' dirty' : ''),
+      );
+      line.dataset.key = fkey;
       line.style.setProperty('--depth', Math.min(8, depth));
       const button = el('button', 'fileName');
       button.title = fkey;
       button.append(suffix(name), el('span', '', basename(name)));
+      if (view.unsaved?.has(fkey)) button.append(el('span', 'dirtyMark', '*'));
       button.onclick = () => view.select(name, folder);
       line.append(button);
       if (isCurrentFolder)
@@ -411,11 +416,15 @@ export function drawWorkspace(view) {
     const { folder, file } = hit;
     const name = basename(file);
     const dup = names.indexOf(name) !== names.lastIndexOf(name);
-    const tab = el('div', 'tab' + (key === view.active ? ' current' : ''));
+    const isDirty = !!view.unsaved?.has(key);
+    const tab = el('div', 'tab' + (key === view.active ? ' current' : '') + (isDirty ? ' dirty' : ''));
+    tab.dataset.key = key;
     const select = el('button', 'tabName');
     select.setAttribute('aria-pressed', String(key === view.active));
     select.title = key;
+    select.setAttribute('aria-label', key + (isDirty ? '（未保存）' : ''));
     select.append(suffix(file), el('span', '', name));
+    if (isDirty) select.append(el('span', 'dirtyMark', '*'));
     if (dup) select.append(el('small', '', key.slice(0, -name.length - 1)));
     select.onclick = () => view.select(file, folder);
     tab.append(

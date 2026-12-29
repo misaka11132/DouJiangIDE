@@ -200,7 +200,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
         p.click('[data-theme="'+item+'"]')
         assert p.get_attribute('html','data-palette')==item
     menu('export');screenshot('exports')
-    assert p.locator('#exports button').count()==5
+    assert p.locator('#exports button').count()==6
     with p.expect_download() as f:menu('saveDir')
     path=Path(tmp)/'s.zip';f.value.save_as(path)
     with zipfile.ZipFile(path) as z:assert z.namelist()==['main.c']

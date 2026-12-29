@@ -432,8 +432,78 @@ export function dismissMenu(focus = false) {
   activeMenu = null;
   menu.hidden = true;
   trigger.setAttribute('aria-expanded', 'false');
-  if (focus) trigger.focus();
+  if (focus) trigger.focus({ preventScroll: true });
   return true;
+}
+export function showMenu(trigger, menu) {
+  const same = activeMenu?.trigger === trigger && activeMenu.menu === menu;
+  dismissMenu();
+  if (same) return;
+  activeMenu = { trigger, menu };
+  trigger.setAttribute('aria-expanded', 'true');
+  const rect = trigger.getBoundingClientRect();
+  const bounds = $('ide').getBoundingClientRect();
+  menu.style.maxWidth = bounds.width - 12 + 'px';
+  menu.style.maxHeight = bounds.height - 12 + 'px';
+  menu.hidden = false;
+  const above = rect.top - bounds.top - 11;
+  const below = bounds.bottom - rect.bottom - 11;
+  const up = menu.offsetHeight > below && above > below;
+  const available = up ? above : below;
+  if (available >= 100) menu.style.maxHeight = available + 'px';
+  const top = up ? rect.top - menu.offsetHeight - 5 : rect.bottom + 5;
+  menu.style.left = clamp(rect.left, bounds.left + 6, bounds.right - menu.offsetWidth - 6) + 'px';
+  menu.style.top = clamp(top, bounds.top + 6, bounds.bottom - menu.offsetHeight - 6) + 'px';
+  const selected = menu.querySelector('[aria-pressed="true"],[aria-selected="true"]:enabled');
+  menu.tabIndex = -1;
+  (selected || menu.querySelector('button:enabled') || menu).focus({ preventScroll: true });
+  menu.scrollTop = selected ? selected.offsetTop - menu.clientHeight / 2 : 0;
+}
+export function showOptions(select, trigger = select) {
+  if (select.disabled) return;
+  const menu = $('optionMenu');
+  menu.style.width = Math.max(180, trigger.offsetWidth) + 'px';
+  menu.setAttribute('aria-label', select.title || select.labels[0]?.firstChild.textContent || '选项');
+  menu.replaceChildren();
+  for (const opt of select.options) {
+    const b = el('button', '', opt.label);
+    b.role = 'option';
+    b.disabled = opt.disabled;
+    b.setAttribute('aria-selected', opt.selected);
+    if (opt.selected) b.append(icon('Check'));
+    b.onclick = () => {
+      dismissMenu(true);
+      if (select.disabled || opt.disabled || opt.selected || opt.parentElement !== select) return;
+      select.value = opt.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    menu.append(b);
+  }
+  showMenu(trigger, menu);
+}
+function initSelect(select) {
+  select.setAttribute('aria-controls', 'optionMenu');
+  select.setAttribute('aria-expanded', 'false');
+  // Keep the select as the sole value/disabled state, suppress the system picker.
+  select.onmousedown = (e) => e.preventDefault();
+  let tapping = false;
+  select.onpointerdown = () => { tapping = true; };
+  select.onpointercancel = () => { tapping = false; };
+  select.addEventListener('touchend', (e) => {
+    if (!tapping || !e.cancelable) return;
+    e.preventDefault();
+    showOptions(select);
+  }, { passive: false });
+  select.onclick = (e) => {
+    e.preventDefault();
+    showOptions(select);
+  };
+  select.onkeydown = (e) => {
+    if (!['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'F4'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showOptions(select);
+  };
 }
 export function initMenus(apply) {
   for (const [id, title] of Object.entries(modes)) {
@@ -459,35 +529,27 @@ export function initMenus(apply) {
     const trigger = $(name),
       menu = $(list);
     trigger.onclick = () => {
-      const same = activeMenu?.menu === menu;
-      dismissMenu();
-      if (same) return;
       closeSides();
-      activeMenu = { menu, trigger };
-      menu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      const rect = trigger.getBoundingClientRect(),
-        bounds = $('ide').getBoundingClientRect();
-      const left = clamp(rect.left, bounds.left + 6, bounds.right - menu.offsetWidth - 6);
-      menu.style.left = left + 'px';
-      menu.style.top = rect.bottom + 5 + 'px';
-      menu.style.maxHeight = bounds.bottom - rect.bottom - 12 + 'px';
-      (menu.querySelector('[aria-pressed="true"]') || menu.querySelector('button:enabled'))?.focus({
-        preventScroll: true,
-      });
+      showMenu(trigger, menu);
     };
-    menu.addEventListener('click', (e) => {
-      if (name === 'export' && e.target.closest('button')) dismissMenu(true);
-    });
   }
-  document.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.trigger.contains(e.target))
-        dismissMenu();
-    },
-    true,
-  );
+  $('exports').addEventListener('click', (e) => {
+    if (e.target.closest('button')) dismissMenu(true);
+  });
+  for (const select of document.querySelectorAll('#ide select')) initSelect(select);
+  const outside = (e) => {
+    if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.trigger.contains(e.target))
+      dismissMenu();
+  };
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('focusin', outside);
+  document.addEventListener('focusout', (e) => {
+    if (!e.relatedTarget && activeMenu?.menu.contains(e.target)) dismissMenu();
+  });
+  document.addEventListener('scroll', (e) => {
+    if (activeMenu && e.target.contains(activeMenu.trigger)) dismissMenu();
+  }, true);
+  addEventListener('blur', () => dismissMenu());
   document.addEventListener('keydown', (e) => {
     if (!activeMenu) return;
     if (e.key === 'Tab') {

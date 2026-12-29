@@ -917,11 +917,11 @@ article,
   padding: 0 7px;
 }
 #wsMode {
-  width: 56px;
-  flex: 0 0 56px;
+  width: 66px;
+  flex: 0 0 66px;
   height: 28px;
   font-size: 11.5px;
-  padding: 0 3px;
+  padding: 0 7px;
 }
 #wsResults {
   flex: 1;
@@ -2265,6 +2265,37 @@ body {
 select {
   font-family: 'HarmonyOS Sans SC', 'Microsoft YaHei', Arial, 'Noto Sans CJK SC', sans-serif;
   line-height: normal;
+  appearance: none;
+  text-overflow: ellipsis;
+  background-color: var(--hover);
+  background-image:
+    linear-gradient(45deg, transparent 42%, currentColor 43% 62%, transparent 63%),
+    linear-gradient(-45deg, transparent 42%, currentColor 43% 62%, transparent 63%);
+  background-position: right 13px center, right 9px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+#ide select {
+  padding-right: 25px;
+}
+#optionMenu {
+  overscroll-behavior: contain;
+}
+#optionMenu button {
+  height: auto;
+  min-height: 39px;
+  padding: 7px 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#optionMenu button[aria-selected='true'] {
+  background: var(--pale);
+  color: var(--teal);
+}
+#optionMenu svg {
+  margin-left: auto;
+  width: 15px;
 }
 @media (max-height: 860px) {
   #inspector .sectionHead {

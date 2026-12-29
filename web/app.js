@@ -743,6 +743,7 @@ function openHistory(targetFolder = project, targetFile = project.active) {
   }
   histTargetKey = keyOf(targetFolder, targetFile);
   histSelectedId = '';
+  histMode = 'content';
   $('historyVeil').hidden = false;
   renderHistoryModal();
 }

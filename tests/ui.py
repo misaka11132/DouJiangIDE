@@ -52,6 +52,9 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
             z.writestr('test/old.hex','deliberately-invalid')
     p=ctx.new_page();start(p)
     p.set_input_files('#picker',str(course))
+    p.wait_for_selector('#zipPreview:not([hidden])')
+    assert 'test/main.c' in p.inner_text('#zipPreview') and 'old.hex' in p.inner_text('#zipPreview')
+    p.locator('#choices .primary').click()
     wait(p,"document.querySelector('#encoding').value==='1'")
     src=p.inner_text('.cm-content')
     assert 'LED1=P2^0' in src and '�' not in src

@@ -30,6 +30,7 @@ import {
   isSourceFile,
   fileGbk,
   compileFiles,
+  inspectZip,
   validPath,
   validFolder,
   validDirPath,
@@ -1275,11 +1276,66 @@ function openFolder(wholeTree = false) {
   picker.value = '';
   picker.click();
 }
+function formatSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KiB';
+  return (n / 1048576).toFixed(2) + ' MiB';
+}
+function renderZipPreview(info) {
+  const box = $('zipPreview');
+  if (!box) return;
+  box.replaceChildren();
+  const meta = el('div', 'zipMeta');
+  meta.append(
+    el('span', '', info.fileCount + ' 个文件'),
+    el('span', '', info.dirCount + ' 个目录'),
+    el('span', '', '识别 ' + info.projectCount + ' 个项目'),
+    el('span', '', '解压 ' + formatSize(info.totalBytes)),
+  );
+  if (info.skipped.length) meta.append(el('span', '', '跳过 ' + info.skipped.length + ' 项'));
+  box.append(meta);
+  for (const w of info.warnings) box.append(el('div', 'zipWarn', '提示：' + w));
+  const limit = 120;
+  for (const entry of info.entries.slice(0, limit)) {
+    const row = el('div', 'zipRow');
+    row.append(
+      el('span', 'zipName', entry.name),
+      el('span', 'zipTag', entry.encoding),
+      el('span', 'zipSize', formatSize(entry.size)),
+    );
+    row.title = entry.name;
+    box.append(row);
+  }
+  if (info.entries.length > limit)
+    box.append(el('div', 'zipWarn', '仅显示前 ' + limit + ' 项，其余 ' + (info.entries.length - limit) + ' 项将一并安全导入。'));
+  for (const sk of info.skipped.slice(0, 12)) {
+    const row = el('div', 'zipRow');
+    row.append(el('span', 'zipName', sk.name), el('span', 'zipTag', sk.reason));
+    box.append(row);
+  }
+  box.hidden = false;
+}
 async function importFiles(items, folder = false, wholeTree = false) {
   if (!items.length) return;
   if (isp || buildTask) return toast('请等待当前操作结束后重新打开。');
   try {
-    const records = readFolders(items, folder, wholeTree);
+    let preExtracted = null;
+    if (items.some((i) => /\.zip$/i.test(i.name))) {
+      if (items.length !== 1) throw Error('请逐次添加 ZIP。每个 ZIP 可以包含多个目录。');
+      const zipItem = items[0];
+      const info = inspectZip(zipItem.data);
+      const pending = ask(
+        '预览压缩包 · ' + zipItem.name,
+        '导入前请核对目录结构、编码与文件数量。同名目录将自动重命名，不会覆盖已有工程。' +
+          (unsaved.size > 0 ? '\n当前有 ' + unsaved.size + ' 个未保存文件，不会被覆盖。' : ''),
+        '导入工作区',
+      );
+      renderZipPreview(info);
+      const confirmed = await pending;
+      if (!confirmed || isp || buildTask) return;
+      preExtracted = { title: zipItem.name.slice(0, -4), items: info.items };
+    }
+    const records = readFolders(items, folder, wholeTree, preExtracted);
     const r = records[0];
     if (r.hex !== undefined) {
       firmware = null;
@@ -1297,7 +1353,7 @@ async function importFiles(items, folder = false, wholeTree = false) {
       Object.keys(project.files).length === 1 &&
       project.files['main.c'] === starter &&
       project.name === 'C51_Project';
-    if (!folder && (!bare || (!r.whole && !Object.keys(p.files).some((n) => /\.c$/i.test(n))))) {
+    if (!preExtracted && !folder && (!bare || (!r.whole && !Object.keys(p.files).some((n) => /\.c$/i.test(n))))) {
       const choice = await ask(
         '导入 ' + p.name + (records.length > 1 ? ' 等 ' + records.length + ' 个目录' : ''),
         '新目录将单独编译，已有草稿保持不变。' +

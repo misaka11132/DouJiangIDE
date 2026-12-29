@@ -130,6 +130,11 @@ export function ask(title, explanation, accept = '确定', initial = null, alt =
     panel.replaceChildren();
     const finish = (val) => {
       $('veil').hidden = true;
+      const pv = $('zipPreview');
+      if (pv) {
+        pv.hidden = true;
+        pv.replaceChildren();
+      }
       dialogClose = null;
       resolve(val);
     };

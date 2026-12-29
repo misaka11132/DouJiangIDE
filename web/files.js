@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { unzipSync, zipSync, strToU8 } from 'fflate';
+import { Inflate, zipSync, strToU8 } from 'fflate';
 export const SOURCE_EXT_RE = /\.[ch]$/i;
 export const TEXT_EXT_RE = /\.(c|h|md|txt|json|asm)$/i;
 export const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -143,6 +143,255 @@ export function uniqueName(name, folders) {
 export const MAX_IMPORT_FILES = 384;
 export const MAX_SPACE_FILES = 384;
 export const MAX_SPACE_FOLDERS = 48;
+export const MAX_ZIP_FILE_BYTES = 524288;
+export const MAX_ZIP_TOTAL_BYTES = 2097152;
+export const MAX_ZIP_ENTRIES = 2048;
+
+function validateZipPath(name) {
+  if (typeof name !== 'string' || !name.length || name.length > 420)
+    throw Error('ZIP 路径无效或过长。');
+  if (/[\x00-\x1f\x7f]/.test(name)) throw Error('ZIP 路径包含非法控制字符。');
+  if (name.includes('\\')) throw Error('ZIP 路径包含异常分隔符：' + name);
+  if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) throw Error('ZIP 包含绝对路径：' + name);
+  if (name.includes('//')) throw Error('ZIP 路径包含异常分隔符：' + name);
+  const trimmed = name.endsWith('/') ? name.slice(0, -1) : name;
+  if (!trimmed) throw Error('ZIP 包含空路径条目。');
+  const parts = trimmed.split('/');
+  if (parts.length > 14) throw Error('ZIP 目录层级过深：' + name);
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..' || part.includes(':'))
+      throw Error('ZIP 包含不安全的路径穿越：' + name);
+  }
+  return trimmed;
+}
+
+function inflateBounded(compressed, maxFileBytes, totalSoFar, maxTotalBytes, name) {
+  const chunks = [];
+  let actual = 0;
+  const inf = new Inflate((chunk) => {
+    actual += chunk.length;
+    if (actual > maxFileBytes)
+      throw Error('ZIP 单文件实际解压体积超限（疑似压缩炸弹）：' + name);
+    if (totalSoFar + actual > maxTotalBytes)
+      throw Error('ZIP 实际解压总体积超过 2 MiB 上限。');
+    if (chunk.length) chunks.push(chunk);
+  });
+  const step = 256;
+  try {
+    if (!compressed.length) inf.push(compressed, true);
+    else {
+      for (let i = 0; i < compressed.length; i += step) {
+        inf.push(compressed.subarray(i, i + step), i + step >= compressed.length);
+      }
+    }
+  } catch (e) {
+    if (e?.message?.startsWith('ZIP ')) throw e;
+    throw Error('ZIP 解压失败（数据损坏或格式异常）：' + name);
+  }
+  const out = new Uint8Array(actual);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
+export function inspectZip(inputBytes) {
+  const bytes = inputBytes instanceof Uint8Array ? inputBytes : new Uint8Array(inputBytes);
+  if (bytes.length < 22) throw Error('不是有效的 ZIP 文件。');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  const floor = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= floor; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      const commentLen = dv.getUint16(i + 20, true);
+      if (i + 22 + commentLen === bytes.length) {
+        eocd = i;
+        break;
+      }
+    }
+  }
+  if (eocd < 0) throw Error('无法识别 ZIP 目录结构，文件可能已损坏。');
+  const diskNo = dv.getUint16(eocd + 4, true);
+  const cdDisk = dv.getUint16(eocd + 6, true);
+  const diskEntries = dv.getUint16(eocd + 8, true);
+  const totalEntries = dv.getUint16(eocd + 10, true);
+  const cdSize = dv.getUint32(eocd + 12, true);
+  const cdOffset = dv.getUint32(eocd + 16, true);
+  if (
+    diskNo !== 0 ||
+    cdDisk !== 0 ||
+    diskEntries !== totalEntries ||
+    totalEntries === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff
+  )
+    throw Error('不支持分卷或 Zip64 格式压缩包。');
+  if (totalEntries > MAX_ZIP_ENTRIES)
+    throw Error('ZIP 条目数过多（上限 ' + MAX_ZIP_ENTRIES + '）。');
+  if (cdOffset + cdSize > eocd) throw Error('ZIP 中央目录越界或已损坏。');
+
+  const utf8Fatal = new TextDecoder('utf-8', { fatal: true });
+  const records = [];
+  let cursor = cdOffset;
+  const dirSet = new Set();
+  const seenFiles = new Set();
+  const skipped = [];
+  const hexFiles = [];
+  const warnings = [];
+  for (let i = 0; i < totalEntries; i++) {
+    if (cursor + 46 > eocd || dv.getUint32(cursor, true) !== 0x02014b50)
+      throw Error('ZIP 中央目录记录已损坏。');
+    const madeBy = dv.getUint16(cursor + 4, true);
+    const flags = dv.getUint16(cursor + 8, true);
+    const method = dv.getUint16(cursor + 10, true);
+    const compSize = dv.getUint32(cursor + 20, true);
+    const uncompSize = dv.getUint32(cursor + 24, true);
+    const nameLen = dv.getUint16(cursor + 28, true);
+    const extraLen = dv.getUint16(cursor + 30, true);
+    const commentLen = dv.getUint16(cursor + 32, true);
+    const extAttr = dv.getUint32(cursor + 38, true);
+    const localOffset = dv.getUint32(cursor + 42, true);
+    const nameEnd = cursor + 46 + nameLen;
+    const nextCursor = nameEnd + extraLen + commentLen;
+    if (nextCursor > cdOffset + cdSize || nextCursor > eocd)
+      throw Error('ZIP 文件名元数据越界。');
+    const rawName = bytes.subarray(cursor + 46, nameEnd);
+    cursor = nextCursor;
+    let decodedName = '';
+    if (flags & 0x0800) {
+      try {
+        decodedName = utf8Fatal.decode(rawName);
+      } catch {
+        throw Error('ZIP 内含无效的 UTF-8 文件名。');
+      }
+    } else {
+      decodedName = decode(rawName).s;
+    }
+    const isDir = decodedName.endsWith('/');
+    const clean = validateZipPath(decodedName);
+    if ((madeBy >> 8) === 3 && ((extAttr >>> 16) & 0o170000) === 0o120000)
+      throw Error('ZIP 包含不安全的符号链接：' + clean);
+    if (isDir) {
+      dirSet.add(clean.toLowerCase());
+      continue;
+    }
+    const ignored = /(^|\/)(__MACOSX|\.git|node_modules)(\/|$)/.test(clean);
+    if (ignored) {
+      skipped.push({ name: clean, reason: '系统/缓存目录' });
+      continue;
+    }
+    if (flags & 0x0001) throw Error('不支持加密 ZIP 文件：' + clean);
+    const lower = clean.toLowerCase();
+    if (seenFiles.has(lower)) throw Error('压缩包内文件重复：' + clean);
+    seenFiles.add(lower);
+    let ancestor = directory(clean);
+    while (ancestor) {
+      dirSet.add(ancestor.toLowerCase());
+      ancestor = directory(ancestor);
+    }
+    if (/\.(hex|ihx)$/i.test(clean)) {
+      hexFiles.push(clean);
+      skipped.push({ name: clean, reason: '固件文件（不自动导入或覆盖）' });
+      continue;
+    }
+    if (!IMPORT_EXT_RE.test(clean)) {
+      skipped.push({ name: clean, reason: '不支持的类型' });
+      continue;
+    }
+    if (method !== 0 && method !== 8)
+      throw Error('ZIP 使用了不支持的压缩方式：' + clean);
+    const isImg = isImageFile(clean);
+    const fileLimit = isImg ? MAX_ASSET_BYTES : MAX_ZIP_FILE_BYTES;
+    if (uncompSize === 0xffffffff || compSize === 0xffffffff)
+      throw Error('不支持 Zip64 文件条目：' + clean);
+    if (uncompSize > fileLimit)
+      throw Error(
+        (isImg ? 'ZIP 图片超过 256 KiB 上限：' : 'ZIP 单文件超过 512 KiB 上限：') + clean,
+      );
+    records.push({ clean, method, compSize, uncompSize, localOffset, fileLimit, isImg });
+  }
+  for (const r of records) {
+    if (dirSet.has(r.clean.toLowerCase())) throw Error('ZIP 中文件与目录重名：' + r.clean);
+  }
+  if (records.length > MAX_IMPORT_FILES)
+    throw Error('ZIP 内支持的文件数量超过 ' + MAX_IMPORT_FILES + ' 上限。');
+  if (!records.length) throw Error('ZIP 中未找到支持的源码、文档、工程或图片文件。');
+
+  const items = [];
+  const entries = [];
+  let totalBytes = 0;
+  for (const r of records) {
+    if (r.localOffset + 30 > bytes.length || dv.getUint32(r.localOffset, true) !== 0x04034b50)
+      throw Error('ZIP 本地文件头损坏：' + r.clean);
+    const lNameLen = dv.getUint16(r.localOffset + 26, true);
+    const lExtraLen = dv.getUint16(r.localOffset + 28, true);
+    const dataStart = r.localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + r.compSize > bytes.length)
+      throw Error('ZIP 文件数据截断：' + r.clean);
+    const comp = bytes.subarray(dataStart, dataStart + r.compSize);
+    let data;
+    if (r.method === 0) {
+      if (comp.length !== r.uncompSize) throw Error('ZIP 文件长度声明与实际不符：' + r.clean);
+      if (comp.length > r.fileLimit)
+        throw Error('ZIP 单文件体积超限：' + r.clean);
+      if (totalBytes + comp.length > MAX_ZIP_TOTAL_BYTES)
+        throw Error('ZIP 实际解压总体积超过 2 MiB 上限。');
+      data = comp.slice();
+    } else {
+      data = inflateBounded(comp, r.fileLimit, totalBytes, MAX_ZIP_TOTAL_BYTES, r.clean);
+      if (data.length !== r.uncompSize)
+        throw Error('ZIP 文件解压长度与声明不符（疑似异常压缩包）：' + r.clean);
+    }
+    totalBytes += data.length;
+    let encLabel = r.isImg ? 'IMG' : 'UTF-8';
+    if (!r.isImg) {
+      try {
+        const dec = decode(data);
+        encLabel = dec.gbk ? 'GBK' : 'UTF-8';
+      } catch {
+        warnings.push('无法按 UTF-8/GBK 解码：' + r.clean);
+        encLabel = '无效编码';
+      }
+    }
+    items.push({ name: r.clean, data });
+    entries.push({
+      name: r.clean,
+      size: data.length,
+      ext: fileExt(r.clean),
+      encoding: encLabel,
+      kind: r.isImg ? 'image' : /\.uvproj$/i.test(r.clean) ? 'project' : 'text',
+    });
+  }
+  if (hexFiles.length) warnings.push('检测到 ' + hexFiles.length + ' 个 HEX 文件，导入源码时不会自动载入或擦写。');
+  if (skipped.length > hexFiles.length)
+    warnings.push('已跳过 ' + (skipped.length - hexFiles.length) + ' 个无关或不支持的条目。');
+  const projectRoots = new Set();
+  for (const it of items) {
+    if (/\.uvproj$/i.test(it.name) || /^main\.c$/i.test(basename(it.name)))
+      projectRoots.add(directory(it.name));
+  }
+  const allDirs = new Set();
+  for (const it of items) {
+    let d = directory(it.name);
+    while (d) {
+      allDirs.add(d);
+      d = directory(d);
+    }
+  }
+  return {
+    entries,
+    items,
+    skipped,
+    warnings,
+    hexFiles,
+    totalBytes,
+    fileCount: entries.length,
+    dirCount: allDirs.size,
+    projectCount: Math.max(1, projectRoots.size),
+  };
+}
 export function checkCompileScope(files) {
   const names = Object.keys(files).filter((f) => isSourceFile(f));
   const cFiles = names.filter((f) => /\.c$/i.test(f));
@@ -267,39 +516,36 @@ function readGroup(items, title, whole, folder, multi = false) {
     names[0];
   return { project: result, device: target?.chip, whole: whole || !!target };
 }
-export function readFolders(items, folder = false, wholeTree = false) {
-  if (items.reduce((n, f) => n + f.data.length, 0) > 2097152) throw Error('一次最多导入 2 MiB。');
-  if (items.length === 1 && /\.(hex|ihx)$/i.test(items[0].name) && !folder)
-    return [{ hex: decode(items[0].data).s, name: items[0].name }];
+export function readFolders(items, folder = false, wholeTree = false, preExtracted = null) {
   let title = '',
     zip = false;
-  if (items.some((i) => /\.zip$/i.test(i.name))) {
-    if (items.length !== 1) throw Error('请逐次添加 ZIP。每个 ZIP 可以包含多个目录。');
-    title = items[0].name.slice(0, -4);
+  if (preExtracted) {
+    title = preExtracted.title || 'ZIP_Project';
     zip = true;
-    let bytes = 0,
-      count = 0;
-    const paths = new Set();
-    const extracted = unzipSync(items[0].data, {
-      filenameDecoder: (b) => decode(b).s,
-      filter: (f) => {
-        if (!IMPORT_EXT_RE.test(f.name) || /(^|[\\/])(__MACOSX|\.git|node_modules)[\\/]/.test(f.name))
-          return false;
-        if (f.originalSize > 524288 || (bytes += f.originalSize) > 2097152 || ++count > MAX_IMPORT_FILES)
-          throw Error('ZIP 中文件过多或体积超限。');
-        if (paths.has(f.name)) throw Error('压缩包内文件重复 ' + f.name);
-        paths.add(f.name);
-        return true;
-      },
-    });
-    items = Object.entries(extracted).map(([name, data]) => ({ name, data }));
+    items = preExtracted.items.map((x) => ({ name: x.name, data: x.data }));
+  } else {
+    if (items.reduce((n, f) => n + f.data.length, 0) > MAX_ZIP_TOTAL_BYTES) throw Error('一次最多导入 2 MiB。');
+    if (items.length === 1 && /\.(hex|ihx)$/i.test(items[0].name) && !folder)
+      return [{ hex: decode(items[0].data).s, name: items[0].name }];
+    if (items.some((i) => /\.zip$/i.test(i.name))) {
+      if (items.length !== 1) throw Error('请逐次添加 ZIP。每个 ZIP 可以包含多个目录。');
+      title = items[0].name.slice(0, -4);
+      zip = true;
+      items = inspectZip(items[0].data).items;
+    }
   }
   const seen = new Set();
   items = items
     .filter((f) => IMPORT_EXT_RE.test(f.name))
     .map((f) => {
       const name = f.name.replace(/\\/g, '/').replace(/^(\.\/)+/, '');
-      if (name.length > 420 || name.split('/').some((s) => !s || s === '..' || s === '.' || /[:\0]/.test(s)))
+      if (
+        name.length > 420 ||
+        name.startsWith('/') ||
+        /^[A-Za-z]:/.test(name) ||
+        name.includes('//') ||
+        name.split('/').some((s) => !s || s === '..' || s === '.' || /[:\0]/.test(s))
+      )
         throw Error('目录路径无效 ' + name);
       if (seen.has(name.toLowerCase())) throw Error('同名文件冲突 ' + name);
       seen.add(name.toLowerCase());

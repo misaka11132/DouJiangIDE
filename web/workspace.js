@@ -37,12 +37,13 @@ export function decodeWorkspace(state, getChip) {
   );
   return { folders, tabs, project: selected?.folder || current, active: selected?.file || '', folded };
 }
-export function appendFolders(existing, incoming, chip) {
+export function appendFolders(existing, incoming, chip, soft = '') {
   const result = existing.slice();
+  const safeSoft = chip === 0xf002 && ['11x12', '11x6', '12x12', '12x6'].includes(soft) ? soft : '';
   for (const p of incoming) {
     p.name = uniqueName(p.name, result);
     p.chip = chip;
-    p.soft = '';
+    p.soft = safeSoft;
     checkFolder(p.files);
     result.push(p);
   }

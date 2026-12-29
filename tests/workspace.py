@@ -165,6 +165,40 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
         p.set_viewport_size({'width':width,'height':740})
         assert p.evaluate("document.querySelector('#tabBar').scrollWidth<=document.querySelector('#tabBar').clientWidth")
     print('PASS add, rename, delete nested files, small-screen tab overflow, reduced motion')
+    # Cross-project and restart ISP settings persistence without leaking HEX or confirmation state.
+    p.set_viewport_size({'width':1280,'height':800})
+    p.click('.fileName[title="实验一/main.c"]')
+    p.select_option('#chip',str(0xf104))
+    p.select_option('#boot','9600')
+    p.select_option('#rate','57600')
+    build()
+    assert not p.is_disabled('#exportHex')
+    p.click('.fileName[title="实验二/main.c"]')
+    assert p.input_value('#chip')==str(0xf104) and p.input_value('#boot')=='9600' and p.input_value('#rate')=='57600'
+    assert p.is_disabled('#exportHex') and p.inner_text('#fwName')=='等待编译'
+    reload()
+    assert p.input_value('#chip')==str(0xf104) and p.input_value('#boot')=='9600' and p.input_value('#rate')=='57600'
+    assert p.is_disabled('#exportHex') and p.inner_text('#fwName')=='等待编译'
+    p.select_option('#chip',str(0xf002))
+    p.select_option('#soft','11x12')
+    p.click('#choices .primary')
+    wait("document.querySelector('#fwInfo').textContent.includes('含软复位')")
+    p.click('.fileName[title="实验一/main.c"]')
+    assert p.input_value('#soft')=='11x12' and p.input_value('#boot')=='2400' and p.input_value('#rate')=='57600'
+    assert p.is_disabled('#exportHex')
+    reload()
+    assert p.input_value('#chip')==str(0xf002) and p.input_value('#soft')=='11x12' and p.input_value('#boot')=='2400' and p.input_value('#rate')=='57600'
+    assert p.input_value('#entryStep')=='first' and p.is_disabled('#exportHex')
+    p.select_option('#soft','')
+    assert p.input_value('#boot')=='9600'
+    p.click('#save')
+    saved=p.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2'))")
+    assert set(saved['isp'].keys())=={'chip','boot','rate','soft'}
+    saved['isp'].update({'installed':True,'confirm':True,'firmware':'bad','boot':123456})
+    p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(saved))
+    p.reload();p.wait_for_selector('#title',state='attached')
+    assert p.input_value('#boot')=='2400' and p.input_value('#rate')=='57600' and p.input_value('#entryStep')=='first' and p.is_disabled('#exportHex')
+    print('PASS cross-project and restart ISP settings persistence without leaking HEX or confirm state')
     p.close()
     browser.close()
     assert not errors,errors

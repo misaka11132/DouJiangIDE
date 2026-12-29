@@ -73,6 +73,20 @@ let font = 16,
   detected = '',
   transfer = null,
   draftParts = '';
+const SOFT_PROFILES = ['11x12', '11x6', '12x12', '12x6'];
+let ispPrefs = { chip: 0xf002, boot: 2400, rate: 2400, soft: '' };
+function normalizeIspPrefs(raw, fallback) {
+  const chipId = CHIPS.some((c) => c.id === +raw?.chip)
+    ? +raw.chip
+    : CHIPS.some((c) => c.id === +fallback?.chip)
+      ? +fallback.chip
+      : 0xf002;
+  const boot = BOOT_RATES.includes(+raw?.boot) ? +raw.boot : 2400;
+  const rate = ISP_RATES.includes(+raw?.rate) ? +raw.rate : 2400;
+  const candidate = typeof raw?.soft === 'string' ? raw.soft : fallback?.soft || '';
+  const soft = chipId === 0xf002 && SOFT_PROFILES.includes(candidate) ? candidate : '';
+  return { chip: chipId, boot, rate, soft };
+}
 const root = document.documentElement,
   article = document.querySelector('article');
 const unpack = (id) => strFromU8(gunzipSync(decode64($(id).textContent)));
@@ -116,6 +130,7 @@ function save(show = false) {
       font,
       palette,
       layout: getLayout(),
+      isp: ispPrefs,
     });
     if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
     if (native) {
@@ -167,10 +182,13 @@ function recover(content) {
       first = w.active;
       font = Math.min(24, Math.max(12, +state.font || 16));
       palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
+      ispPrefs = normalizeIspPrefs(state.isp, project);
       restoreLayout(state.layout);
     } catch {
+      ispPrefs = normalizeIspPrefs(null, project);
       toast('草稿无法读取，请导入备份。');
     }
+  else ispPrefs = normalizeIspPrefs(null, project);
   prefs();
   applyFolder(project);
   if (first) selectFile(first, project, true);
@@ -197,6 +215,8 @@ function stopCompile() {
   update();
 }
 function applyFolder(p) {
+  p.chip = ispPrefs.chip;
+  p.soft = ispPrefs.chip === 0xf002 ? ispPrefs.soft : '';
   if (p !== project) {
     stopCompile();
     firmware = null;
@@ -207,6 +227,8 @@ function applyFolder(p) {
   }
   project = p;
   $('chip').value = String(p.chip);
+  $('boot').value = p.soft ? '2400' : String(ispPrefs.boot);
+  $('rate').value = String(ispPrefs.rate);
   $('language').value = p.compat ? '1' : '0';
   $('encoding').value = p.gbk ? '1' : '0';
   text('codec', p.gbk ? 'GBK' : 'UTF-8');
@@ -376,7 +398,7 @@ async function newProject() {
   if (!validFolder.test(name) || safeTitle(name) !== name) return toast('请使用简短的文件夹名称。');
   const p = fresh(name, '#include <reg52.h>\n\nvoid main(void)\n{\n    while (1) {\n    }\n}\n');
   try {
-    folders = appendFolders(folders, [p], project.chip);
+    folders = appendFolders(folders, [p], ispPrefs.chip, ispPrefs.soft);
     selectFile(p.active, p);
     persist();
   } catch (e) {
@@ -496,7 +518,7 @@ async function importFiles(items, folder = false) {
         return;
       }
     }
-    folders = appendFolders(folders, batch, project.chip);
+    folders = appendFolders(folders, batch, ispPrefs.chip, ispPrefs.soft);
     selectFile(p.active, p);
     persist();
     panel(false);
@@ -561,8 +583,9 @@ function modeUI() {
   $('stepLine').hidden = !soft || !native;
   $('testSoft').hidden = !soft || !native || !installed;
   $('softHelp').hidden = !soft;
+  $('boot').value = soft ? '2400' : String(ispPrefs.boot);
+  $('rate').value = String(ispPrefs.rate);
   if (!soft) return;
-  $('boot').value = '2400';
   const advice = firmware?.manual
     ? '外部 HEX 保持原样。写入普通固件后需重新安装监听。'
     : !native
@@ -924,12 +947,27 @@ $('editor').addEventListener(
 );
 
 $('chip').onchange = () => {
-  project.chip = +$('chip').value;
-  project.soft = '';
+  const next = +$('chip').value;
+  ispPrefs.chip = next;
+  if (next !== 0xf002) ispPrefs.soft = '';
+  project.chip = ispPrefs.chip;
+  project.soft = ispPrefs.soft;
   text('footChip', chip().name);
   changed();
   paintFirmware();
   stage('型号已切换', chip().name + '  ·  请核对实物丝印。');
+};
+$('boot').onchange = () => {
+  const next = +$('boot').value;
+  if (!BOOT_RATES.includes(next)) return;
+  ispPrefs.boot = next;
+  schedule();
+};
+$('rate').onchange = () => {
+  const next = +$('rate').value;
+  if (!ISP_RATES.includes(next)) return;
+  ispPrefs.rate = next;
+  schedule();
 };
 $('encoding').onchange = () => {
   project.gbk = !!+$('encoding').value;
@@ -957,6 +995,7 @@ $('soft').onchange = async () => {
     modeUI();
     return;
   }
+  ispPrefs.soft = choice;
   project.soft = choice;
   if (external) {
     schedule();

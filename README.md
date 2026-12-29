@@ -2,7 +2,7 @@
 
 在鸿蒙手机、平板和适配的电脑窗口中编辑 C51 源码，离线编译为 Intel HEX，通过 CH340 烧录或收发串口数据。
 
-[维护交接](AGENTS.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
+[维护交接](AGENTS.md) · [开发路线图](docs/ROADMAP.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
 
 **直接试用**　用桌面浏览器打开 [内置离线页面](entry/src/main/resources/rawfile/index.html)，按 F7 编译示例。USB 功能需使用鸿蒙应用。
 
@@ -104,6 +104,7 @@ git worktree add --detach ../DouISP-demo demo
 
 本次产物未签名，未上传应用市场或 GitHub。发布需在自己的环境使用正确的发布签名，按实际功能更新商店名称、介绍、截图和隐私说明。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
 
+- [开发路线图（1.0.1 / 1.0.2）](docs/ROADMAP.md)
 - [重建编译器、界面与测试](docs/BUILD.md)
 - [本地数据说明](docs/DATA.md)
 - [实机检查表](docs/CHECK.md)

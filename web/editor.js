@@ -474,8 +474,30 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     const from = Math.min(fLine.to, fLine.from + Math.max(0, (fix.fromCol || 1) - 1));
     const to = Math.min(tLine.to, tLine.from + Math.max(0, (fix.toCol || 1) - 1));
     if (fix.id === 'semi') {
-      if (fLine.text.trimEnd().endsWith(';')) return false;
-      const pos = fLine.from + fLine.text.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '').trimEnd().length;
+      const txt = fLine.text;
+      let end = 0;
+      for (let i = 0; i < txt.length; ) {
+        const ch = txt[i];
+        if (ch === '"' || ch === "'") {
+          i++;
+          while (i < txt.length) {
+            if (txt[i] === '\\') i += 2;
+            else if (txt[i++] === ch) break;
+          }
+          end = i;
+        } else if (ch === '/' && txt[i + 1] === '/') {
+          break;
+        } else if (ch === '/' && txt[i + 1] === '*') {
+          const close = txt.indexOf('*/', i + 2);
+          if (close < 0) break;
+          i = close + 2;
+        } else {
+          if (!/\s/.test(ch)) end = i + 1;
+          i++;
+        }
+      }
+      if (!end || txt[end - 1] === ';') return false;
+      const pos = fLine.from + end;
       v.dispatch({
         changes: { from: pos, to: pos, insert: ';' },
         selection: { anchor: pos + 1 },

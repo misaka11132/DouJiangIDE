@@ -606,6 +606,9 @@ async function restoreRecent(id) {
     firmware = null;
     rev++;
     unsaved.clear();
+    clearScopeDiags();
+    baselineCaptured.clear();
+    lastAutoSnap.clear();
     ({ project, folders, tabs, folded } = w);
     active = '';
     editor.restoreViews(cloned.views);
@@ -925,6 +928,8 @@ function changed() {
   rev++;
   if (buildDiags.length) {
     buildDiags = [];
+    syncEditorDiags();
+    renderProblems();
   }
   if (firmware) {
     firmware = null;
@@ -1488,6 +1493,16 @@ async function moveDir(folder = project, dirPath = '') {
     for (const [k, v] of Object.entries(folder.configs)) nc[rewrite(k)] = v;
     folder.configs = nc;
   }
+  if (folder.encodings) {
+    const ne = {};
+    for (const [k, v] of Object.entries(folder.encodings)) ne[rewrite(k)] = v;
+    folder.encodings = ne;
+  }
+  if (folder.assets) {
+    const na = {};
+    for (const [k, v] of Object.entries(folder.assets)) na[rewrite(k)] = v;
+    folder.assets = na;
+  }
   if (folder.manualProject) folder.manualProject = rewrite(folder.manualProject);
   folder.active = rewrite(folder.active);
   for (const [oldF, newF] of renames) {
@@ -1566,6 +1581,16 @@ async function copyDir(folder = project, dirPath = '') {
       if (k === dirPath || k.startsWith(dirPath + '/')) {
         folder.configs[k === dirPath ? dest : dest + k.slice(dirPath.length)] = { ...v };
       }
+    }
+  }
+  if (folder.encodings) {
+    for (const [k, v] of Object.entries(folder.encodings)) {
+      if (k.startsWith(dirPath + '/')) folder.encodings[dest + k.slice(dirPath.length)] = v;
+    }
+  }
+  if (folder.assets) {
+    for (const [k, v] of Object.entries(folder.assets)) {
+      if (k.startsWith(dirPath + '/')) folder.assets[dest + k.slice(dirPath.length)] = v;
     }
   }
   expandAncestors(folder, dest);
@@ -2232,12 +2257,12 @@ function compile(thenFlash = false) {
       }
       stopCompile();
       const isCurrent = revision === rev && scopeKey === activeScopeKey();
-      data.log?.forEach((line) => diag(line, owner, ownerScope, isCurrent));
       if (!isCurrent) {
         log('编译期间源码或编译项目已变化，结果已丢弃。请重新编译。', 'warn');
         text('state', '待重新编译');
         return;
       }
+      data.log?.forEach((line) => diag(line, owner, ownerScope, true));
       if (!data.ok) {
         diag(data.message, owner, ownerScope, true);
         syncEditorDiags();

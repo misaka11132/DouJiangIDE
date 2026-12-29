@@ -2,14 +2,16 @@
 
 在鸿蒙手机、平板和适配的电脑窗口中编辑 C51 源码，离线编译为 Intel HEX，通过 CH340 烧录或收发串口数据。
 
-> **1.0.1 开发预览已在分支 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 更新至 `beta.1`（尚未合并至 `main`，非正式发布）**
+> **1.0.1 开发预览** 位于 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1)，尚未合并至 `main`，也未正式发布。
 >
-> [1.0.1 分支源码](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) · [1.0.1 源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) · [开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [HAP 构建脚本](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh) · [验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md) · [回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt) · [发布核对](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)
+> 用户已在 DevEco Studio 完成 HAP 构建，待签名。本轮[真机复验](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)共 16 项，**15 项通过、0 项异常、1 项跳过、0 项未测**。实板烧录与再次启动通过。C7 串口助手待补测，覆盖升级待验证。结果仅适用于本轮实测环境。
+>
+> [源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) · [开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt) · [发布核对](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)
 
 | 状态 | 版本 / 分支 | 包名与版本码 | 说明 |
 | --- | --- | --- | --- |
 | **已上架** | 鸿蒙应用市场 `1.0.0` | `com.doujiang.ide`（基线 `10000`） | 正式上架版本。跨包名迁移数据请先导出工作区备份 ZIP。 |
-| **当前默认分支** | `main` / 标签 [`v1.0.0`](https://github.com/misaka11132/DouJiangIDE/tree/v1.0.0) | `com.doujiang.stcisp` / `20101` | `1.0.0` 历史归档源码，保留历史标签、构建配置与离线页面，不混入未验收开发代码。 |
+| **当前默认分支** | `main` / 标签 [`v1.0.0`](https://github.com/misaka11132/DouJiangIDE/tree/v1.0.0) | `com.doujiang.stcisp` / `20101` | `1.0.0` 历史归档源码，保留当时的构建配置与离线页面。 |
 | **开发预览（未发布）** | [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) | `com.doujiang.ide`（基线 `10000`） | 已完成 `dev.1`–`dev.8` 与 `beta.1` 离线综合验收；正式升级版本码以发布前应用市场核对为准。 |
 
 ### 1.0.1 开发预览主要改进
@@ -20,7 +22,7 @@
 - **智能烧录、串口增强与本地历史**（`dev.7`–`dev.8`）：默认「智能推荐」分层烧录、DTR/RTS 冷启动安全确认门控与分阶段速率协商；串口终端增加常用指令、暂停显示计数保持与日志导出；新增按工程/文件隔离的本地历史快照、差异预览、配额保护与异常退出草稿恢复。
 - **`beta.1` 缺陷修复与构建脚本**：即时清除过期编译诊断、隔离过期编译日志、保留目录复制/移动编码元数据、修复带前导块注释行的补分号位置、原生桥接补充冷启动确认兜底，并新增可复用的 [`scripts/build_hap.sh`](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh) 无签名 HAP 构建脚本。
 
-**测试范围与待验项**：`1.0.1` 分支已通过离线 Node 套件（协议、桥接、编译、串口与 `dev4`–`dev8`）、`beta.1` 量化压力回归、Playwright 离线浏览器测试与 `uCsim s51` 8052 监听模拟（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。**尚未正式发布**：HarmonyOS SDK 无签名 `assembleHap` 构建、真实 CH340/STC89 硬件烧录与免按键复位、串口高频实测、折叠屏多端适配、覆盖升级与 Keil 4 实机回导仍待验收（详见[开发分支验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)）。
+**测试范围**　精确拖选复制、互斥分支诊断、系统 ZIP、多项目隔离、无擦写芯片检测、硬件自动冷启动和自动下载速率均通过本轮复验。详见[真机复验记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)和[历次离线回归](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)。
 
 ---
 
@@ -114,7 +116,7 @@ git worktree add --detach ../DouISP-demo demo
 | STC89C54RD+ | F104 | 16 KiB |
 | STC89C58RD+ | F108 | 32 KiB |
 
-这些是协议配置，六种型号均有模拟通信测试。上一版的硬件反馈仅覆盖 STC89C52RC 和 CH340，本版尚未实机烧录。不同后缀可能共享同一协议 ID，请核对芯片丝印。保留原有引导协议限制，宽校验帧仅接受 F002 的 7.2.5C 分支。F051、STC12、STC15、STC8、AT89 系列等不能用本版 ISP 写入。
+`v1.0.0` 归档版的六种协议配置均做过模拟通信测试。1.0.1 的实板烧录结果见[真机复验记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。不同后缀可能共享同一协议 ID，请核对芯片丝印。保留原有引导协议限制，宽校验帧仅接受 F002 的 7.2.5C 分支。F051、STC12、STC15、STC8、AT89 系列等不能用本版 ISP 写入。
 
 - 自动选择唯一的 1A86:7523。握手、ISP 下载与串口助手分别设置波特率。若连接不稳先试 2400 / 2400。切速失败、未知型号、型号不符、校验失败或超出容量均阻止继续擦写。
 - 在「串口助手」选择串口参数后打开。发送和接收分别支持 HEX、UTF-8、GBK。默认 HEX 加「不追加」输入 00 01 会发送两个字节 0x00、0x01。没有预设设备命令。TX 表示发送，RX 表示接收。可选时间戳、定时发送、自动滚动和结束符。每条不超过 512 字节，显示保留最近 480 帧。
@@ -126,7 +128,7 @@ git worktree add --detach ../DouISP-demo demo
 
 先在本机为项目配置自己的鸿蒙调试签名，选中测试设备后运行。包名与旧版相同，同签名安装可能替换旧版，签名不一致可能导致安装失败。上课前请保留已验证的可用版本。请妥善保管以前的工程与签名材料。
 
-`1.0.0`（`com.doujiang.ide`）已上架鸿蒙应用市场，本仓库源码已公开于 GitHub。`main` 分支保留 `v1.0.0` 历史归档源码（`com.doujiang.stcisp` / `20101`）；`1.0.1` 处于开发预览阶段，位于 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 分支，尚未正式发布，需在完成 HarmonyOS 原生构建、真机验收及发布签名后上架。发布升级版本码须以应用市场核对为准。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
+`main` 保留 `v1.0.0` 历史归档源码（`com.doujiang.stcisp` / `20101`）。已上架的 1.0.0 和 [1.0.1 开发预览](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 使用 `com.doujiang.ide`。预览版已完成 HAP 构建，仍需签名和覆盖升级验证。发布升级版本码须以应用市场核对为准。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
 
 - [1.0.1 开发分支（`misaka11132/dev-1.0.1`）](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) · [源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip)
 - [1.0.1 开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [1.0.1 发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)
@@ -139,4 +141,8 @@ git worktree add --detach ../DouISP-demo demo
 
 ## English
 
-DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. Version `1.0.0` (`com.doujiang.ide`) is published on the HarmonyOS AppGallery; this default `main` branch preserves the `v1.0.0` historical archive (`com.doujiang.stcisp` / `20101`). Active `1.0.1` preview work (`beta.1`, unreleased) lives on [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) ([ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) · [Roadmap](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [Build](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [Checklist](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)), with offline regression suites passing while unsigned HAP builds and on-device validation remain pending. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. The separate offline HTML edition supports editing, local builds and export; hardware features require the native app. Original application code is licensed under GPL-3.0-or-later.
+DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. Version `1.0.0` (`com.doujiang.ide`) is available on the HarmonyOS AppGallery. The default `main` branch preserves the `v1.0.0` archive (`com.doujiang.stcisp` / `20101`).
+
+The [1.0.1 preview](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) remains unreleased. The user built the HAP in DevEco Studio and reported that [15 of 16 checks passed](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md) on their device. They skipped the serial terminal check. Signing and upgrade testing are pending.
+
+The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. Original application code is licensed under GPL-3.0-or-later.

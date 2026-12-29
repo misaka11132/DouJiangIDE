@@ -67,7 +67,7 @@ python3 tests/softisp.py soft.hex
 
 测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
 
-> **1.0.1 开发分支扩展回归**：[`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 新增 `dev4.mjs`/`dev4.py`、`dev5.mjs`、`dev6.mjs`/`dev6.py`、`dev7.cjs`/`dev7.py`、`dev8.mjs`/`dev8.py` 与 `beta1.mjs`/`beta1.py` 离线回归及量化压力测试，并已通过 `uCsim s51` 模拟验证（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。开发分支尚未在 HarmonyOS SDK 环境完成无签名 `assembleHap` 构建，真机验收范围见[开发分支验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
+> **1.0.1 开发分支扩展回归**：[`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 新增 `dev4.mjs`/`dev4.py`、`dev5.mjs`、`dev6.mjs`/`dev6.py`、`dev7.cjs`/`dev7.py`、`dev8.mjs`/`dev8.py` 与 `beta1.mjs`/`beta1.py` 离线回归及量化压力测试，并已通过 `uCsim s51` 模拟验证（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。用户已在 DevEco Studio 完成开发分支的 HAP 构建，待签名。本轮构建哈希值和最新警告明细未提供。串口助手待补测，覆盖升级待验证，详见[开发分支真机复验记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
 
 ## 核对版本和仓库
 

@@ -10,6 +10,8 @@ DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包
 node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p buildMode=release clean assembleApp --no-daemon
 ~~~
 
+> **1.0.1 开发分支提示**：本文档对应当前 `main` 分支（`v1.0.0` 历史归档源码，`com.doujiang.stcisp` / `20101`）。`1.0.1` 开发预览位于 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 分支，已对齐正式包名 `com.doujiang.ide`（基线 `10000`），新增可复用无签名 HAP 构建脚本 [`scripts/build_hap.sh`](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh)、`web/build.mjs` 自动注入关于窗口版本号与脱敏[发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)。本 `main` 分支不包含上述开发脚本，请以[开发分支构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md)为准。
+
 ## 前端与工具链
 
 架构从上到下为 CodeMirror 编辑器、C51 适配层、SDCC WebAssembly 工具、Intel HEX 校验，以及 ArkTS 的 CH340 和 STC89 协议。前端和原生层共用 Hex.ts 与 Stc.ts 中的配置。工程源代码传给独立 Worker，构建阶段不接收来自工程的任意命令。读写文档通过系统文件选择器，原生层再次校验 HEX 并显示覆盖确认框。
@@ -65,6 +67,8 @@ python3 tests/softisp.py soft.hex
 
 测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
 
+> **1.0.1 开发分支扩展回归**：[`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 新增 `dev4.mjs`/`dev4.py`、`dev5.mjs`、`dev6.mjs`/`dev6.py`、`dev7.cjs`/`dev7.py`、`dev8.mjs`/`dev8.py` 与 `beta1.mjs`/`beta1.py` 离线回归及量化压力测试，并已通过 `uCsim s51` 模拟验证（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。开发分支尚未在 HarmonyOS SDK 环境完成无签名 `assembleHap` 构建，真机验收范围见[开发分支验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
+
 ## 核对版本和仓库
 
 用 Python 3 标准库即可检查版本号、资源标识和 SDCC 源码包。Windows 可以将 `python3` 换成 `py -3`。带 `--history` 时需在完整克隆中运行，Git 会逐个读出历史标签并比对归档。普通源码导出包没有 `.git`，可以省略此选项。
@@ -74,7 +78,7 @@ python3 scripts/check_repo.py
 python3 scripts/check_repo.py --history
 ~~~
 
-需要核对本机构建产物时，把一个或多个 HAP、APP 文件路径附在命令末尾。脚本会比对包名、两个版本字段、内置网页及许可文件。签名与真机安装另行检查。
+需要核对本机构建产物时，把一个或多个 HAP、APP 文件路径附在命令末尾。脚本会比对包名、两个版本字段、内置网页及许可文件。签名与真机安装另行检查。本分支校验基线为 `com.doujiang.stcisp` / `1.0.0` / `20101`；`misaka11132/dev-1.0.1` 分支的校验脚本已对齐 `com.doujiang.ide` 与基线版本码 `10000`。
 
 SDK 可能提示文件夹选择能力未覆盖全部设备。应用在运行时检查相应系统能力。若设备没有此能力或不能读取所选目录，使用 ZIP 导入。未配置签名时构建仅产生未签名包。
 

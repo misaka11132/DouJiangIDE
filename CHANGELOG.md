@@ -2,13 +2,28 @@
 
 项目从独立的豆浆ISP 演进而来。新版本从 **1.0.0** 起算。原 2.x 是早期开发编号，保留在 `archive/` 下，便于对照旧设备、草稿和测试记录。
 
+## 未发布 · 1.0.1 开发预览（分支 `misaka11132/dev-1.0.1`）
+
+以下内容位于独立开发分支 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1)（当前 `beta.1` 阶段，HEAD `3c21d4c`，[源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip)），**尚未合并至 `main`，也未打发布标签或正式发布**。已通过离线自动化与模拟验证，HarmonyOS 原生无签名 HAP 构建、真机与覆盖升级验证仍待完成。详见[开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md)、[发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)、[构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md)与[验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
+
+- **`dev.1` · 工程配置对齐与版本自动注入**：开发分支包名对齐已上架工程 `com.doujiang.ide` 与已核实基线版本码 `10000`（正式升级版本码以发布前应用市场核对为准），`web/build.mjs` 自动读取 `AppScope/app.json5` 注入关于窗口版本，新增脱敏发布核对说明。
+- **`dev.2` · 编辑器选区与 ISP 配置持久化**：修复鼠标精确选区（含 `detail === 0` 字符级拖选），补齐右键剪贴板菜单、查找替换、光标与滚动记忆、中文输入法防护及 ISP 配置跨项目/重启持久化（不持久化写入确认态或残留 HEX）。
+- **`dev.3` · 大型多级工作区与多工程隔离**：支持多级目录懒加载树、文件/目录增删改移复制、工作区文件名/内容搜索、最近工作区记忆、未保存脏标记，以及自动/手动工程范围指定与防误烧隔离。
+- **`dev.4` · 多格式编辑、安全 ZIP 与系统互通**：支持 `TXT`/`JSON`/`ASM` 编辑、纯 DOM 安全 Markdown 预览（无 `innerHTML`）、带路径穿越/符号链接/解压上限校验的 ZIP 预览与往返、UTF-8/GBK 保护及鸿蒙打开/分享桥接。
+- **`dev.5` · C51 兼容与头文件增强**：增强 `reg52.h`/`intrins.h`/`absacc.h` 兼容头，支持多行与并列 `sbit`/`sfr`/`sfr16`、多行 `interrupt`/`using`、`_at_` 绝对地址定位、关键字冲突与非 small/内联汇编边界报错及链接器 `unitN` 原文件名映射。
+- **`dev.6` · 全离线中文诊断与快速修复**：将预处理器、编译器、汇编器与链接器报错映射为中文说明（保留英文原文），提供后台静态检查 Worker、编辑器波浪线、问题面板筛选/导航/复制与可单步撤销的快速修复。
+- **`dev.7` · 智能烧录与安全确认**：默认「智能推荐」分层烧录、DTR/RTS 冷启动安全确认门控、分阶段速率协商与有限降级、芯片参数记忆及「编译并烧录」闭环（硬件与引导时序待真机验收）。
+- **`dev.8` · 串口终端增强与本地历史快照**：串口增加常用指令收藏、暂停显示且计数保持、UTF-8 日志导出、参数记忆与多场景停发保护；新增按工程/文件隔离的本地历史快照（差异预览、恢复前自动备份、配额保护与异常退出草稿恢复）。
+- **`beta.1` · 综合修复与构建脚本**：修复编辑后过期编译诊断残留、切工程过期日志混入、子目录复制/移动遗漏编码与资源元数据、同名工作区恢复未清状态、前导块注释行补分号偏移及原生桥接冷启动确认兜底；新增可复用无签名 HAP 构建脚本 [`scripts/build_hap.sh`](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh)。
+- **测试范围与缺口**：已通过离线 Node 套件（`run.cjs` 56、`bridge.cjs` 8、`compile.mjs`、`serial.mjs`、`dev4`–`dev6`、`dev7.cjs` 12、`dev8.mjs` 8）、`beta.1` 量化压力回归、Playwright 离线浏览器测试与 `uCsim s51` 8052 模拟（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。**待验**：HarmonyOS SDK 无签名 `assembleHap` 构建、`.md` UTD 系统打开方式、CH340/STC89 实机烧录与免按键复位、串口高频实测、折叠屏多端适配、覆盖升级与 Keil 4 实机回导。
+
 ## 1.0.0 · 2026-12-28
 
-基于 `archive/ide-2.1.0`。显示版本改为 1.0.0，鸿蒙内部版本码由 20100 增至 20101。包名、草稿结构、编译器和烧录协议保持不变。
+基于 `archive/ide-2.1.0`。显示版本改为 1.0.0，鸿蒙内部版本码由 20100 增至 20101。`main` 与 `v1.0.0` 标签保留历史归档包名 `com.doujiang.stcisp` 与版本码 `20101`；已上架鸿蒙应用市场的 `1.0.0` 使用正式包名 `com.doujiang.ide`（开发分支已对齐其 `10000` 基线）。
 
 - 同步应用、模块、前端依赖清单、关于窗口和随包网页。保留原有开源许可和编译器对应源码。
 - 新增仓库历史及版本校验脚本。已复测离线编译、工作区迁移、串口与 ISP 模拟、编辑器和 17 种视口。见[测试记录](tests/RESULTS.txt)。
-- 已构建未签名 HAP 和 APP。真实设备的 USB、烧录、免按键复位和 Keil 4 回导仍需按[检查表](docs/CHECK.md)复测。
+- 当时构建产物为未签名 HAP 和 APP；真实设备的 USB、烧录、免按键复位和 Keil 4 回导仍需按[检查表](docs/CHECK.md)复测。
 
 ## 开发快照
 

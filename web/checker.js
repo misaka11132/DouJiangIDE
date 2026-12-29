@@ -361,7 +361,64 @@ function parseParamList(slice) {
   };
 }
 
-function extractSymbols(toks, file) {
+// Resolve simple local macros only. Keep both arms of unknown conditions for
+// symbol lookup, but never infer a duplicate across different possible builds.
+function conditionalTokens(tokens) {
+  const macros = new Map(), stack = [], branch = new Map();
+  let active = true, arm = 0;
+  function condition(expr) {
+    const defined = expr.match(/^(!?)\s*defined\s*(?:\(\s*(\w+)\s*\)|(\w+))$/);
+    if (defined) {
+      const name = defined[2] || defined[3];
+      if (macros.has(name)) return (macros.get(name) !== null) !== !!defined[1];
+    }
+    const neg = expr.startsWith('!');
+    let value = neg ? expr.slice(1).trim() : expr;
+    for (let i = 0; i < 16; i++) {
+      if (/^\([^()]*\)$/.test(value)) value = value.slice(1, -1).trim();
+      if (!macros.has(value)) break;
+      value = macros.get(value) ?? '0';
+    }
+    if (/^(?:0x[\da-f]+|\d+)[ul]*$/i.test(value))
+      return !!Number(value.replace(/[ul]+$/i, '')) !== neg;
+    return undefined;
+  }
+  const toks = tokens.filter((t) => {
+    if (t.type !== 'pp') {
+      if (active && arm) branch.set(t.line, arm);
+      return active;
+    }
+    const [, op, arg] = t.value.replace(/\\\r?\n|\/\*.*?\*\/|\/\/.*$/g, ' ').trim()
+      .match(/^#\s*(\w+)\s*(.*)$/) || [];
+    if (op === 'endif') {
+      const parent = stack.pop();
+      if (parent) ({ active, arm } = parent);
+      return false;
+    }
+    if (op === 'if' || op === 'ifdef' || op === 'ifndef')
+      stack.push({ active, arm, taken: false, unknown: false });
+    if (stack.length && ['if', 'ifdef', 'ifndef', 'elif', 'else'].includes(op)) {
+      const top = stack[stack.length - 1];
+      const expr = op === 'ifdef' ? 'defined ' + arg : op === 'ifndef' ? '!defined ' + arg : arg;
+      const test = op === 'else' ? true : condition(expr);
+      active = top.active && !top.taken && test !== false;
+      if (test === undefined) top.unknown = true;
+      if (test === true) top.taken = true;
+      arm = top.unknown ? t.line : top.arm;
+      return false;
+    }
+    if (!active) return false;
+    if (op === 'define' || op === 'undef') {
+      const name = arg.match(/^\w+/)?.[0];
+      if (name && arm) macros.delete(name);
+      else if (name) macros.set(name, op === 'undef' ? null : arg.slice(name.length).trim());
+    }
+    return true;
+  });
+  return { toks, branch };
+}
+
+function extractSymbols(toks, file, branch) {
   const macros = new Map();
   const funcs = new Map(); // name -> { min, max, params, isDef, isStatic, line, col, file }
   const globals = new Map(); // name -> { kind, line, col, file, isExtern, isStatic }
@@ -369,17 +426,16 @@ function extractSymbols(toks, file) {
   const typedefs = new Set();
   const includes = [];
   const pragmas = [];
+  const definitions = new Map();
   const recordGlobal = (name, entry) => {
-    const prev = globals.get(name);
-    if (!prev) {
-      globals.set(name, entry);
-      return;
-    }
-    if (!prev.isExtern && !entry.isExtern) {
-      dupGlobals.push({ name, prev, dup: entry });
-    } else if (prev.isExtern && !entry.isExtern) {
-      globals.set(name, entry);
-    }
+    entry.arm = branch.get(entry.line);
+    const known = globals.get(name);
+    if (!known || (!entry.isExtern && (known.isExtern || !entry.arm))) globals.set(name, entry);
+    if (entry.isExtern) return;
+    const key = (entry.arm || 0) + ':' + name;
+    const prev = definitions.get(key);
+    if (prev) dupGlobals.push({ name, prev, dup: entry });
+    else definitions.set(key, entry);
   };
 
   for (const t of toks) {
@@ -528,6 +584,7 @@ function extractSymbols(toks, file) {
           funcs.get(nameTok.value).push({
             ...info,
             isDef,
+            arm: branch.get(nameTok.line),
             isStatic,
             isExtern,
             line: nameTok.line,
@@ -1169,8 +1226,8 @@ export function lintScope({ files = {}, activeFile = '', scope = '', compat = tr
     const src = String(files[file] || '').replace(/^\uFEFF/, '');
     const fullFile = scope ? scope + '/' + file : file;
     const isTarget = !activeFile || file === activeFile;
-    const { toks } = lex(src, file, fullFile, diags, isTarget);
-    const syms = extractSymbols(toks, file);
+    const { toks, branch } = conditionalTokens(lex(src, file, fullFile, diags, isTarget).toks);
+    const syms = extractSymbols(toks, file, branch);
     parsed.set(file, { src, lines: src.split('\n'), toks, code: toks.filter((t) => t.type !== 'pp'), syms });
   }
 
@@ -1181,10 +1238,10 @@ export function lintScope({ files = {}, activeFile = '', scope = '', compat = tr
     if (!/\.c$/i.test(file)) continue;
     for (const [name, list] of data.syms.funcs) {
       for (const fn of list) {
-        if (!fn.isDef || fn.isStatic) continue;
+        if (!fn.isDef || fn.isStatic || fn.arm) continue;
         if (defOwners.has(name)) {
           const prev = defOwners.get(name);
-          if (!activeFile || file === activeFile || prev.file === activeFile) {
+          if (prev.file !== file && (!activeFile || file === activeFile || prev.file === activeFile)) {
             const target = file === activeFile ? fn : prev;
             const other = target === fn ? prev : fn;
             diags.push({
@@ -1209,7 +1266,7 @@ export function lintScope({ files = {}, activeFile = '', scope = '', compat = tr
       }
     }
     for (const [name, g] of data.syms.globals) {
-      if (g.isExtern || g.isStatic || g.kind === 'sbit' || g.kind === 'sfr' || g.kind === 'sfr16') continue;
+      if (g.arm || g.isExtern || g.isStatic || g.kind === 'sbit' || g.kind === 'sfr' || g.kind === 'sfr16') continue;
       if (varOwners.has(name)) {
         const prev = varOwners.get(name);
         if (!activeFile || file === activeFile || prev.file === activeFile) {
@@ -1245,9 +1302,12 @@ export function lintScope({ files = {}, activeFile = '', scope = '', compat = tr
 
     // 1) Same-file duplicate function definitions & duplicate globals/sbit/sfr
     for (const [name, list] of data.syms.funcs) {
-      const defs = list.filter((x) => x.isDef);
-      if (defs.length > 1) {
-        for (const dup of defs.slice(1)) {
+      const defs = new Map();
+      for (const dup of list) {
+        if (!dup.isDef) continue;
+        const first = defs.get(dup.arm);
+        if (!first) defs.set(dup.arm, dup);
+        else {
           diags.push({
             source: 'lint',
             severity: 'error',
@@ -1258,7 +1318,7 @@ export function lintScope({ files = {}, activeFile = '', scope = '', compat = tr
             endCol: dup.col + name.length,
             raw: `redefinition of '${name}'`,
             en: `redefinition of '${name}'`,
-            zh: `函数「${name}」在本文件内重复定义（首次在第 ${defs[0].line} 行）`,
+            zh: `函数「${name}」在本文件内重复定义（首次在第 ${first.line} 行）`,
             hint: '请删除重复定义或重命名其中一个函数。',
             code: 'LINT_DUP_LOCAL_FUNC',
             known: true,

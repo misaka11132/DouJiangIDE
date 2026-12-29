@@ -178,6 +178,25 @@ import { lintScope } from '../web/checker.js';
     ),
   );
 
+  const duplicates = (src) => check({ 'main.c': src }).filter((d) => d.code.startsWith('LINT_DUP'));
+  const digits = 'u8 disp_digits[8] = {0};';
+  const header = 'typedef unsigned char u8;\n';
+  for (const prefix of ['', '#define DEMO_STUDENT_ID 0\n', '#define ID 1U\n#define DEMO_STUDENT_ID (ID)\n']) {
+    assert.deepEqual(duplicates(header + prefix + '#if DEMO_STUDENT_ID\n' + digits + '\n#else\n' + digits + '\n#endif'), []);
+  }
+  const branches = header + '\n'.repeat(36) + '#if DEMO_STUDENT_ID\n' + digits + '\n#else\n' + digits;
+  assert.deepEqual(duplicates(branches + '\n#endif'), []);
+  const dup = duplicates(branches + '\n' + digits + '\n#endif');
+  assert.equal(dup.length, 1);
+  assert.equal(dup[0].line, 42);
+  assert.match(dup[0].zh, /41/);
+  assert.deepEqual(duplicates('#ifdef A\n#if B\nvoid f(){}\n#elif C\nvoid f(){}\n#else\nvoid f(){}\n#endif\n#else\nvoid f(){}\n#endif'), []);
+  assert.deepEqual(duplicates('#define A 0\n#if A\nint a; int a;\n#elif 1\nint a;\n#else\nint a;\n#endif'), []);
+  assert.equal(duplicates('#define ENABLE 1\n#if defined(ENABLE)\nint a;\n#endif\nint a;')[0].line, 5);
+  assert.equal(duplicates('#if UNKNOWN\nvoid f(){}\nvoid f(){}\n#endif')[0].line, 3);
+  assert.equal(duplicates('#if UNKNOWN\nint a;\n#endif\nint a;\nint a;')[0].line, 5);
+  console.log('PASS conditional definitions, macro aliases, unknown nested arms and original duplicate lines');
+
   // Arg count & obvious type mismatch
   const args = check({
     'main.c': '#include <reg52.h>\nvoid f(unsigned char a, unsigned char b) { P2 = a + b; }\nvoid main(void) {\n    f(1);\n    f("hi", 2);\n}\n',

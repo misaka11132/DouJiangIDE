@@ -35,7 +35,7 @@ class FolderImport {
       if (info.isDirectory()) {
         await this.scan(child, prefix + '/' + name, depth + 1);
       } else if (info.isFile() && /\.(c|h|uvproj)$/i.test(name)) {
-        if (this.files.length >= 224) throw new Error('一次最多导入 224 个源码、头文件和工程描述。');
+        if (this.files.length >= 384) throw new Error('一次最多导入 384 个源码、头文件和工程描述。');
         const file = await fs.open(child, fs.OpenMode.READ_ONLY);
         try {
           const size = (await fs.stat(file.fd)).size;

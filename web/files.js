@@ -50,7 +50,12 @@ export function basename(s) {
 }
 const directory = (s) => (s.includes('/') ? s.slice(0, s.lastIndexOf('/')) : '');
 export const validFolder = /^[\w\u3400-\u9fff][\w .\u3400-\u9fff-]{0,50}$/;
-const validSegment = /^[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}$/;
+export const validSegment = /^[\w\u3400-\u9fff()+（）][\w .\u3400-\u9fff()+（）-]{0,69}$/;
+export function validDirPath(n) {
+  if (typeof n !== 'string' || !n || n.length > 200) return false;
+  const parts = n.split('/');
+  return parts.length <= 12 && parts.every((x) => validSegment.test(x) && !/[. ]$/.test(x));
+}
 export function validPath(n) {
   if (typeof n !== 'string' || n.length > 240 || !validSource.test(basename(n))) return false;
   const path = n.split('/');
@@ -73,10 +78,25 @@ export function uniqueName(name, folders) {
   while (occupied.has(next.toLowerCase())) next = base.slice(0, 45) + '_' + i++;
   return next;
 }
-export function checkFolder(files) {
+export const MAX_IMPORT_FILES = 384;
+export const MAX_SPACE_FILES = 384;
+export const MAX_SPACE_FOLDERS = 48;
+export function checkCompileScope(files) {
   const names = Object.keys(files);
-  if (!names.length || names.length > 48 || names.filter((f) => /\.c$/i.test(f)).length > 16)
-    throw Error('每个编译目录最多 16 个 C 文件，连同头文件最多 48 个。');
+  const cFiles = names.filter((f) => /\.c$/i.test(f));
+  if (!cFiles.length || cFiles.length > 16 || names.length > 48)
+    throw Error('当前编译范围需包含 1 至 16 个 C 文件，连同头文件最多 48 个。请缩小或指定单个项目目录。');
+}
+export function checkFolder(files, multi = false) {
+  const names = Object.keys(files);
+  const maxFiles = multi ? MAX_SPACE_FILES : 48;
+  const maxC = multi ? MAX_SPACE_FILES : 16;
+  if (!names.length || names.length > maxFiles || names.filter((f) => /\.c$/i.test(f)).length > maxC)
+    throw Error(
+      multi
+        ? '单个工作区目录最多 ' + MAX_SPACE_FILES + ' 个文件。请拆分目录或仅导入所需源码。'
+        : '每个编译目录最多 16 个 C 文件，连同头文件最多 48 个。',
+    );
   if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw Error('同一目录已有同名文件。');
   if (names.some((n) => !validPath(n) || typeof files[n] !== 'string'))
     throw Error('路径或文件名无效，请使用简短的 .c 和 .h 文件名。');
@@ -87,11 +107,17 @@ export function checkFolder(files) {
 }
 export function checkSpace(folders) {
   if (
-    folders.length > 32 ||
-    folders.reduce((s, p) => s + Object.keys(p.files).length, 0) > 192 ||
+    folders.length > MAX_SPACE_FOLDERS ||
+    folders.reduce((s, p) => s + Object.keys(p.files).length, 0) > MAX_SPACE_FILES ||
     JSON.stringify(folders).length > 1220000
   )
-    throw Error('工作区最多 32 个文件夹、192 个文件和约 120 万字符。请先备份并移除不需要的目录。');
+    throw Error(
+      '工作区最多 ' +
+        MAX_SPACE_FOLDERS +
+        ' 个文件夹、' +
+        MAX_SPACE_FILES +
+        ' 个文件和约 120 万字符。请先备份并移除不需要的目录。',
+    );
 }
 function xmlProject(content) {
   if (/<!DOCTYPE|<!ENTITY/i.test(content)) throw Error('工程 XML 包含不支持的外部声明。');
@@ -108,12 +134,13 @@ function xmlProject(content) {
   );
   return { names, chip: target.querySelector('Device')?.textContent || 'C51' };
 }
-function readGroup(items, title, whole, folder) {
+function readGroup(items, title, whole, folder, multi = false) {
   const configs = items.filter((f) => /\.uvproj$/i.test(f.name));
   // Folder mode is a source import. It does not silently discard .c files
   // excluded from a Keil target. ZIP imports still honour a single manifest.
-  if (!folder && configs.length > 1) throw Error('一个目录中有多个 .uvproj，请直接添加源码文件夹。');
-  const manifest = !folder && configs[0];
+  if (!folder && !multi && configs.length > 1)
+    throw Error('一个目录中有多个 .uvproj，请直接添加源码文件夹。');
+  const manifest = !folder && !multi && configs[0];
   const target = manifest && xmlProject(decode(manifest.data).s);
   const sources = items.filter((f) => /\.[ch]$/i.test(f.name));
   const wanted = new Set();
@@ -128,19 +155,23 @@ function readGroup(items, title, whole, folder) {
   }
   const result = fresh();
   result.files = {};
+  const maxBytes = multi ? 1048576 : 512000;
   let used = 0;
   for (const { name, data } of sources) {
     if (target && /\.c$/i.test(name) && !wanted.has(name)) continue;
     if (!validPath(name)) throw Error('请缩短文件名或去掉特殊符号 ' + name);
     const { s, gbk } = decode(data);
     result.gbk ||= gbk;
-    if (s.includes('\0') || s.length > 262144 || (used += s.length) > 512000)
+    if (s.includes('\0') || s.length > 262144 || (used += s.length) > maxBytes)
       throw Error('源码过大或包含二进制内容。');
     result.files[name] = s.replace(/\r\n?/g, '\n');
   }
-  const names = Object.keys(result.files);
+  const names = Object.keys(result.files).sort();
   if (!names.length) throw Error('请选择 .c、.h、源码文件夹、ZIP 或独立 HEX 文件。');
-  checkFolder(result.files);
+  if (multi && configs.length) {
+    result.manifests = [...new Set(configs.map((f) => directory(f.name)).filter((d) => !d || validDirPath(d)))];
+  }
+  checkFolder(result.files, multi);
   result.name = safeTitle(
     title || (manifest && basename(manifest.name).slice(0, -7)) || basename(names[0]).slice(0, -2),
   );
@@ -148,7 +179,7 @@ function readGroup(items, title, whole, folder) {
     names.find((f) => /^main\.c$/i.test(basename(f))) || names.find((f) => /\.c$/i.test(f)) || names[0];
   return { project: result, device: target?.chip, whole: whole || !!target };
 }
-export function readFolders(items, folder = false) {
+export function readFolders(items, folder = false, wholeTree = false) {
   if (items.reduce((n, f) => n + f.data.length, 0) > 2097152) throw Error('一次最多导入 2 MiB。');
   if (items.length === 1 && /\.(hex|ihx)$/i.test(items[0].name) && !folder)
     return [{ hex: decode(items[0].data).s, name: items[0].name }];
@@ -166,7 +197,7 @@ export function readFolders(items, folder = false) {
       filter: (f) => {
         if (!/\.(c|h|uvproj)$/i.test(f.name) || /(^|[\\/])(__MACOSX|\.git|node_modules)[\\/]/.test(f.name))
           return false;
-        if (f.originalSize > 524288 || (bytes += f.originalSize) > 2097152 || ++count > 224)
+        if (f.originalSize > 524288 || (bytes += f.originalSize) > 2097152 || ++count > MAX_IMPORT_FILES)
           throw Error('ZIP 中源码过多。');
         if (paths.has(f.name)) throw Error('压缩包内文件重复 ' + f.name);
         paths.add(f.name);
@@ -186,11 +217,18 @@ export function readFolders(items, folder = false) {
       seen.add(name.toLowerCase());
       return { name, data: f.data };
     });
-  if (!items.length || items.length > 224) throw Error('请选择包含 .c 或 .h 的目录，最多 224 个相关文件。');
+  if (!items.length || items.length > MAX_IMPORT_FILES)
+    throw Error('请选择包含 .c 或 .h 的目录，最多 ' + MAX_IMPORT_FILES + ' 个相关文件。');
   const prefix = items[0].name.split('/')[0] + '/';
   if ((folder || zip) && items.every((f) => f.name.startsWith(prefix))) {
     if (folder) title = prefix.slice(0, -1);
     for (const f of items) f.name = f.name.slice(prefix.length);
+  }
+  // Preserve full multi-level training trees when requested explicitly or when nested >= 5 levels
+  // (4+ segments beneath the selected root folder). Shallow sibling folders keep legacy splitting.
+  const maxSegments = Math.max(...items.map((f) => f.name.split('/').length));
+  if (wholeTree || (folder && maxSegments >= 4)) {
+    return [readGroup(items, title || 'Workspace', true, true, true)];
   }
   // The longest matching root owns a file. A Keil manifest owns its src/
   // main.c. Sibling examples get separate build inputs and may reuse names.

@@ -40,6 +40,9 @@ import {
   Pencil,
   FileDown,
   FolderPlus,
+  Target,
+  MoreHorizontal,
+  History,
   createElement,
 } from 'lucide';
 const icons = {
@@ -83,6 +86,9 @@ const icons = {
   Pencil,
   FileDown,
   FolderPlus,
+  Target,
+  MoreHorizontal,
+  History,
 };
 export const icon = (name) => createElement(icons[name], { 'aria-hidden': 'true' });
 export const $ = (id) => document.getElementById(id);

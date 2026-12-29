@@ -28,11 +28,14 @@ import {
   starter,
   validPath,
   validFolder,
+  validDirPath,
   safeTitle,
   uniqueName,
   basename,
   checkFolder,
+  checkCompileScope,
   checkSpace,
+  MAX_IMPORT_FILES,
   workspaceArchive,
   fresh,
   encode,
@@ -42,7 +45,21 @@ import {
   archive,
   readFolders,
 } from './files.js';
-import { keyOf, locate, decodeWorkspace, appendFolders, drawWorkspace } from './workspace.js';
+import {
+  keyOf,
+  scopeKeyOf,
+  underScope,
+  locate,
+  detectProjects,
+  resolveProjectScope,
+  scopeFiles,
+  getProjectConfig,
+  setProjectConfig,
+  autoFoldLargeFolder,
+  decodeWorkspace,
+  appendFolders,
+  drawWorkspace,
+} from './workspace.js';
 import { startEditor } from './editor.js';
 import { initSerial } from './serial.js';
 import { CHIPS, BOOT_RATES, ISP_RATES, getChip } from '../entry/src/main/ets/isp/Stc.ts';
@@ -53,11 +70,15 @@ let project = fresh(),
   tabs = [],
   folded = new Set(),
   active = '',
+  activeScope = '',
+  scopeMode = 'auto',
   native = false,
   started = false,
   reading = false,
+  openingWholeTree = false,
   dirty = false,
   rev = 0,
+  buildSeq = 0,
   buildTask = null,
   firmware = null,
   isp = false;
@@ -91,6 +112,8 @@ const root = document.documentElement,
   article = document.querySelector('article');
 const unpack = (id) => strFromU8(gunzipSync(decode64($(id).textContent)));
 const chip = () => getChip(project.chip);
+const activeScopeKey = () => scopeKeyOf(project, activeScope);
+const activeConfig = () => getProjectConfig(project, activeScope);
 const post = (op, data = {}) => {
   if (!window.djDevice || typeof window.djDevice.post !== 'function') {
     toast('离线网页版可编译和导出 HEX，USB 功能请用鸿蒙应用。');
@@ -112,7 +135,12 @@ const editor = startEditor(
     changed();
   },
   (l, c) => text('pos', '行 ' + l + '，列 ' + c),
-  () => project,
+  () => {
+    const files = scopeFiles(project, activeScope);
+    const prefix = activeScope ? activeScope + '/' : '';
+    const rel = prefix && project.active.startsWith(prefix) ? project.active.slice(prefix.length) : project.active;
+    return { name: activeScopeKey(), files, active: Object.hasOwn(files, rel) ? rel : '' };
+  },
 );
 function toastError(e) {
   const msg = e?.message || String(e);
@@ -125,6 +153,7 @@ function save(show = false) {
     const content = JSON.stringify({
       folders,
       current: project.name,
+      activeKey: active,
       tabs,
       folded: [...folded],
       font,
@@ -216,34 +245,81 @@ function stopCompile() {
   buildTask = null;
   update();
 }
-function applyFolder(p) {
+function drawScopeSelect() {
+  const sel = $('scopeSelect');
+  if (!sel) return;
+  const { scope: autoScope } = resolveProjectScope({ ...project, projectMode: 'auto' }, project.active);
+  const autoLabel = scopeKeyOf(project, autoScope);
+  const items = [new Option('自动 · ' + autoLabel, '__auto__')];
+  for (const f of folders) {
+    const detected = detectProjects(f);
+    for (const sc of detected) items.push(new Option(scopeKeyOf(f, sc), f.name + '\0' + sc));
+    if (f.projectMode === 'manual' && !detected.includes(f.manualProject || '')) {
+      const m = f.manualProject || '';
+      items.push(new Option(scopeKeyOf(f, m) + '（手动）', f.name + '\0' + m));
+    }
+  }
+  sel.replaceChildren(...items);
+  sel.value = scopeMode === 'manual' ? project.name + '\0' + activeScope : '__auto__';
+}
+function applyFolder(p, filePath = p.active) {
   p.chip = ispPrefs.chip;
   p.soft = ispPrefs.chip === 0xf002 ? ispPrefs.soft : '';
-  if (p !== project) {
+  const resolved = resolveProjectScope(p, filePath);
+  const prevKey = activeScopeKey();
+  const nextKey = scopeKeyOf(p, resolved.scope);
+  const scopeChanged = p !== project || resolved.scope !== activeScope;
+  project = p;
+  activeScope = resolved.scope;
+  scopeMode = resolved.mode;
+  if (scopeChanged) {
     stopCompile();
     firmware = null;
     rev++;
     $('output').replaceChildren();
-    log('当前编译目录  ' + p.name + '  ·  ' + getChip(p.chip).name);
-    if (native) stage('等待操作', '已切换文件夹，请确认目标型号。');
+    log(
+      '当前编译项目  ' +
+        nextKey +
+        '  ·  ' +
+        getChip(p.chip).name +
+        (scopeMode === 'manual' ? '  ·  手动指定' : '  ·  自动识别'),
+    );
+    if (native && prevKey !== nextKey) stage('等待操作', '已切换编译项目，请确认目标型号。');
   }
-  project = p;
+  const cfg = activeConfig();
   $('chip').value = String(p.chip);
   $('boot').value = p.soft ? '2400' : String(ispPrefs.boot);
   $('rate').value = String(ispPrefs.rate);
-  $('language').value = p.compat ? '1' : '0';
-  $('encoding').value = p.gbk ? '1' : '0';
-  text('codec', p.gbk ? 'GBK' : 'UTF-8');
+  $('language').value = cfg.compat ? '1' : '0';
+  $('encoding').value = cfg.gbk ? '1' : '0';
+  text('codec', cfg.gbk ? 'GBK' : 'UTF-8');
   text('footChip', chip().name);
+  drawScopeSelect();
   paintFirmware();
+}
+function pinScope(folder, dirPath) {
+  if (isp || buildTask || !folders.includes(folder)) return;
+  if (dirPath === null) {
+    folder.projectMode = 'auto';
+    folder.manualProject = '';
+    toast('已恢复自动识别编译项目');
+  } else {
+    folder.projectMode = 'manual';
+    folder.manualProject = dirPath;
+    toast('已指定编译项目：' + scopeKeyOf(folder, dirPath));
+  }
+  const targetFile = folder === project && active ? project.active : folder.active;
+  applyFolder(folder, targetFile);
+  drawFiles();
+  schedule();
 }
 function selectFile(name, p = project, initial = false) {
   if (isp || !folders.includes(p) || !Object.hasOwn(p.files, name)) return;
   const key = keyOf(p, name);
   if (!tabs.includes(key)) tabs.push(key);
   if (key !== active) {
-    applyFolder(p);
     p.active = name;
+    applyFolder(p, name);
     active = key;
     editor.show(key, p.files[name]);
     $('editor').hidden = false;
@@ -263,9 +339,12 @@ function selectFile(name, p = project, initial = false) {
   drawFiles();
 }
 function drawFiles() {
+  drawScopeSelect();
   drawWorkspace({
     folders,
     project,
+    scope: activeScope,
+    scopeMode,
     active,
     tabs,
     folded,
@@ -274,6 +353,7 @@ function drawFiles() {
     rename: newFile,
     deleteFile,
     remove: removeFolder,
+    pinScope,
     schedule,
   });
   $('empty').hidden = !!active;
@@ -325,7 +405,7 @@ async function newFile(old) {
   if (Object.hasOwn(files, name)) return toast('已存在同名文件');
   files[name] = old ? p.files[old] : '';
   try {
-    checkFolder(files);
+    checkFolder(files, true);
     checkSpace(folders.map((f) => (f === p ? { ...p, files } : f)));
   } catch (e) {
     return toastError(e);
@@ -428,7 +508,7 @@ function exportSource() {
   try {
     write(
       basename(project.active),
-      encode(project.files[project.active].replace(/\n/g, '\r\n'), project.gbk),
+      encode(project.files[project.active].replace(/\n/g, '\r\n'), activeConfig().gbk),
     );
   } catch (e) {
     toastError(e);
@@ -436,9 +516,16 @@ function exportSource() {
 }
 function exportArchive(sourceOnly = false) {
   try {
+    const cfg = activeConfig();
+    const scoped = {
+      name: basename(activeScope) || project.name,
+      files: scopeFiles(project, activeScope),
+      gbk: cfg.gbk,
+    };
+    const validHex = !firmware?.manual && firmware?.scopeKey === activeScopeKey() && firmware?.rev === rev ? firmware.hex : '';
     write(
-      project.name.replace(/[^\w\u3400-\u9fff .-]/g, '_') + (sourceOnly ? '-src.zip' : '.zip'),
-      archive(project, chip().capacity, firmware?.manual ? '' : firmware?.hex, sourceOnly),
+      scoped.name.replace(/[^\w\u3400-\u9fff .-]/g, '_') + (sourceOnly ? '-src.zip' : '.zip'),
+      archive(scoped, chip().capacity, validHex, sourceOnly),
     );
   } catch (e) {
     toastError(e);
@@ -461,25 +548,27 @@ function openFiles(hexOnly = false) {
   $('picker').value = '';
   $('picker').click();
 }
-function openFolder() {
+function openFolder(wholeTree = false) {
   if (isp || reading || buildTask) return;
   closeSides();
   parts = '';
   incoming = [];
+  openingWholeTree = wholeTree;
   if (native) {
     reading = post('folder');
     return;
   }
-  if (!('webkitdirectory' in $('folderPicker')))
+  const picker = $(wholeTree ? 'workspacePicker' : 'folderPicker');
+  if (!('webkitdirectory' in picker))
     return toast('此浏览器不支持文件夹选择，请将目录压成 ZIP 后打开。');
-  $('folderPicker').value = '';
-  $('folderPicker').click();
+  picker.value = '';
+  picker.click();
 }
-async function importFiles(items, folder = false) {
+async function importFiles(items, folder = false, wholeTree = false) {
   if (!items.length) return;
   if (isp || buildTask) return toast('请等待当前操作结束后重新打开。');
   try {
-    const records = readFolders(items, folder);
+    const records = readFolders(items, folder, wholeTree);
     const r = records[0];
     if (r.hex !== undefined) {
       firmware = null;
@@ -511,7 +600,7 @@ async function importFiles(items, folder = false) {
         if (Object.keys(p.files).some((n) => Object.hasOwn(project.files, n)))
           throw Error('同名文件冲突，请先重命名。');
         const files = { ...project.files, ...p.files };
-        checkFolder(files);
+        checkFolder(files, true);
         checkSpace(folders.map((f) => (f === project ? { ...f, files } : f)));
         project.files = files;
         changed();
@@ -521,26 +610,35 @@ async function importFiles(items, folder = false) {
       }
     }
     folders = appendFolders(folders, batch, ispPrefs.chip, ispPrefs.soft);
+    for (const f of batch) {
+      const names = Object.keys(f.files);
+      const maxSeg = Math.max(...names.map((n) => n.split('/').length));
+      if (wholeTree || names.length > 10 || maxSeg >= 4) autoFoldLargeFolder(f, folded, f.active);
+    }
     selectFile(p.active, p);
     persist();
     panel(false);
+    const detectedCount = batch.reduce((s, x) => s + detectProjects(x).length, 0);
     log(
       '已添加 ' +
         records.length +
         ' 个文件夹  ·  ' +
         batch.reduce((s, x) => s + Object.keys(x.files).length, 0) +
-        ' 个文件  ·  仅编译选中文件所在的根目录',
+        ' 个文件  ·  识别到 ' +
+        detectedCount +
+        ' 个编译项目',
       'ok',
     );
     if (r.device) log('工程目标 ' + r.device + '，烧录前请核对实物型号。', 'warn');
-    if (batch.length > 1) toast('已分为 ' + batch.length + ' 个独立目录，点文件切换编译目标。');
+    if (detectedCount > 1) toast('已识别 ' + detectedCount + ' 个独立项目，点击文件或下拉框切换编译范围。');
   } catch (e) {
     toastError(e);
   }
 }
-for (const id of ['picker', 'folderPicker'])
+for (const id of ['picker', 'folderPicker', 'workspacePicker'])
   $(id).onchange = async () => {
-    const folder = id === 'folderPicker';
+    const folder = id !== 'picker';
+    const wholeTree = id === 'workspacePicker';
     let files = Array.from($(id).files);
     if (folder)
       files = files.filter(
@@ -549,8 +647,8 @@ for (const id of ['picker', 'folderPicker'])
           !/(^|\/)(\.|node_modules\/|__MACOSX\/)/.test(f.webkitRelativePath),
       );
     if (!files.length) return toast('请选择包含 .c 或 .h 的目录。');
-    if (files.length > 224 || files.reduce((sum, f) => sum + f.size, 0) > 2097152)
-      return toast('一次最多导入 224 个文件、2 MiB。');
+    if (files.length > MAX_IMPORT_FILES || files.reduce((sum, f) => sum + f.size, 0) > 2097152)
+      return toast('一次最多导入 ' + MAX_IMPORT_FILES + ' 个文件、2 MiB。');
     try {
       await importFiles(
         await Promise.all(
@@ -560,6 +658,7 @@ for (const id of ['picker', 'folderPicker'])
           })),
         ),
         folder,
+        wholeTree,
       );
     } catch (e) {
       toastError(e);
@@ -606,18 +705,18 @@ function paintFirmware() {
   text(
     'fwInfo',
     im
-      ? (firmware.manual ? '外部文件' : project.name + (project.soft ? ' · 含软复位' : '')) +
+      ? (firmware.manual ? '外部文件' : (firmware.scopeKey || activeScopeKey()) + (project.soft ? ' · 含软复位' : '')) +
           ' · ' +
           im.used +
           ' B 有效数据'
-      : '编译当前目录或载入 HEX',
+      : '编译当前项目或载入 HEX',
   );
   $('used').style.width = (100 * bytes) / cap + '%';
   text('fwSize', bytes + ' B / ' + cap / 1024 + ' KiB   ·   ' + ((100 * bytes) / cap).toFixed(1) + '%');
 }
-function setFirmware(name, hex, manual) {
+function setFirmware(name, hex, manual, scopeKey = '') {
   const image = parseHex(hex, chip().capacity);
-  firmware = { name, hex, image, manual, rev };
+  firmware = { name, hex, image, manual, rev, scopeKey: manual ? '' : scopeKey || activeScopeKey() };
   paintFirmware();
   update();
 }
@@ -635,6 +734,8 @@ function update() {
     'newProject',
     'newTab',
     'openFolder',
+    'openWorkspace',
+    'scopeSelect',
     'soft',
     'add',
   ])
@@ -650,7 +751,7 @@ function update() {
   $('testSoft').disabled = isp || busy || !!buildTask;
   text(
     'exportNote',
-    (project.gbk ? 'GBK' : 'UTF-8') +
+    (activeConfig().gbk ? 'GBK' : 'UTF-8') +
       ' · ' +
       (firmware?.manual ? '外部 HEX 单独导出' : firmware ? 'Keil 工程附当前 HEX' : '编译成功后可导出 HEX'),
   );
@@ -668,14 +769,14 @@ function update() {
   $('detect').hidden = !native || (installed && !!project.soft);
   uart?.update();
 }
-function diag(s) {
+function diag(s, owner = project, ownerScope = activeScope) {
   const m = s.match(/^(?:\/src\/)?([^:\r\n]+\.[ch]):(\d+)[: ,]/i);
-  const owner = project;
+  const full = m ? (ownerScope ? ownerScope + '/' + m[1] : m[1]) : '';
   const jump =
-    m && Object.prototype.hasOwnProperty.call(project.files, m[1])
+    m && Object.prototype.hasOwnProperty.call(owner.files, full)
       ? () => {
-          if (isp || project !== owner || !Object.hasOwn(owner.files, m[1])) return;
-          selectFile(m[1]);
+          if (isp || !folders.includes(owner) || !Object.hasOwn(owner.files, full)) return;
+          selectFile(full, owner);
           editor.jump(+m[2]);
         }
       : null;
@@ -689,7 +790,20 @@ function compile(thenFlash = false) {
     log('已停止编译', 'warn');
     return;
   }
-  if (!active) return toast('请打开一个源文件选择编译目录。');
+  if (!active) return toast('请打开一个源文件选择编译项目。');
+  const owner = project,
+    ownerScope = activeScope,
+    scopeKey = activeScopeKey(),
+    cfg = activeConfig(),
+    files = scopeFiles(owner, ownerScope);
+  try {
+    checkCompileScope(files);
+  } catch (e) {
+    firmware = null;
+    paintFirmware();
+    update();
+    return toastError(e);
+  }
   closeSides();
   panel(false);
   article.classList.remove('big');
@@ -697,15 +811,17 @@ function compile(thenFlash = false) {
   firmware = null;
   paintFirmware();
   update();
-  const revision = rev,
+  const seq = ++buildSeq,
+    revision = rev,
     now = performance.now();
   $('output').replaceChildren();
-  log('开始构建  ' + project.name + '  ·  ' + chip().name + '  ·  ' + (project.compat ? 'C51' : 'SDCC'));
+  log('开始构建  ' + scopeKey + '  ·  ' + chip().name + '  ·  ' + (cfg.compat ? 'C51' : 'SDCC'));
   try {
     if (!workerURL)
       workerURL = URL.createObjectURL(new Blob([unpack('engine')], { type: 'text/javascript' }));
     const worker = new Worker(workerURL);
     buildTask = {
+      seq,
       worker,
       timeout: setTimeout(() => {
         stopCompile();
@@ -714,25 +830,25 @@ function compile(thenFlash = false) {
     };
     update();
     worker.onmessage = ({ data }) => {
-      if (buildTask?.worker !== worker) return;
+      if (buildTask?.worker !== worker || buildTask.seq !== seq) return;
       if (data.status) {
         text('state', data.status);
         return;
       }
       stopCompile();
-      data.log?.forEach(diag);
-      if (revision !== rev) {
-        log('编译期间源码已更改，结果已丢弃。请重新编译。', 'warn');
+      data.log?.forEach((line) => diag(line, owner, ownerScope));
+      if (revision !== rev || scopeKey !== activeScopeKey()) {
+        log('编译期间源码或编译项目已变化，结果已丢弃。请重新编译。', 'warn');
         text('state', '待重新编译');
         return;
       }
       if (!data.ok) {
-        diag(data.message);
+        diag(data.message, owner, ownerScope);
         text('state', '构建失败');
         return;
       }
       try {
-        setFirmware('main.hex', data.hex, false);
+        setFirmware('main.hex', data.hex, false, scopeKey);
         const im = firmware.image;
         log(
           '链接完成  ·  main.hex  ·  ' +
@@ -756,15 +872,16 @@ function compile(thenFlash = false) {
       }
     };
     worker.onerror = (e) => {
+      if (buildTask?.worker !== worker || buildTask.seq !== seq) return;
       stopCompile();
       log('编译线程错误  ' + (e.message || '当前环境不支持本地 WebAssembly Worker。'), 'err');
       text('state', '构建失败');
     };
     worker.postMessage({
-      files: project.files,
-      chip: project.chip,
-      soft: project.soft || '',
-      compat: project.compat,
+      files,
+      chip: owner.chip,
+      soft: owner.soft || '',
+      compat: cfg.compat,
       capacity: chip().capacity,
     });
   } catch (e) {
@@ -785,7 +902,7 @@ function stage(label, detail, n = 0, error = false) {
 function program(write, probe = false) {
   if (!native) return;
   if (isp || buildTask || reading || uart.busy()) return toast('请先关闭串口并等待当前操作完成。');
-  if (write && (!firmware || firmware.rev !== rev)) {
+  if (write && (!firmware || firmware.rev !== rev || (!firmware.manual && firmware.scopeKey !== activeScopeKey()))) {
     compile(true);
     return;
   }
@@ -800,7 +917,7 @@ function program(write, probe = false) {
   if (write) {
     data.profile = firmware.manual ? '' : project.soft || '';
     data.body = firmware.hex;
-    data.name = firmware.manual ? firmware.name : project.name + ' / ' + firmware.name;
+    data.name = firmware.manual ? firmware.name : activeScopeKey() + ' / ' + firmware.name;
   }
   transfer = { write, probe, profile: data.profile || '' };
   isp = post(write ? 'flash' : 'detect', data);
@@ -880,11 +997,14 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       incoming.push({ name: a, data: decode64(parts) });
       parts = '';
       break;
-    case 'opened':
+    case 'opened': {
       reading = false;
-      importFiles(incoming, a === 'folder');
+      const whole = openingWholeTree;
+      openingWholeTree = false;
+      importFiles(incoming, a === 'folder', whole);
       incoming = [];
       break;
+    }
     case 'export':
       if (a) toast('已导出 ' + a);
       break;
@@ -972,13 +1092,23 @@ $('rate').onchange = () => {
   schedule();
 };
 $('encoding').onchange = () => {
-  project.gbk = !!+$('encoding').value;
-  text('codec', project.gbk ? 'GBK' : 'UTF-8');
+  const gbk = !!+$('encoding').value;
+  setProjectConfig(project, activeScope, { gbk });
+  text('codec', gbk ? 'GBK' : 'UTF-8');
   schedule();
 };
 $('language').onchange = () => {
-  project.compat = !!+$('language').value;
+  setProjectConfig(project, activeScope, { compat: !!+$('language').value });
   changed();
+};
+$('scopeSelect').onchange = () => {
+  const val = $('scopeSelect').value;
+  if (val === '__auto__') return pinScope(project, null);
+  const sep = val.indexOf('\0');
+  const fname = sep >= 0 ? val.slice(0, sep) : val;
+  const sc = sep >= 0 ? val.slice(sep + 1) : '';
+  const target = folders.find((f) => f.name === fname);
+  if (target) pinScope(target, sc);
 };
 $('soft').onchange = async () => {
   const choice = $('soft').value;
@@ -1009,7 +1139,8 @@ $('soft').onchange = async () => {
   paintFirmware();
   if (choice && active) compile();
 };
-on('openFolder', openFolder);
+on('openFolder', () => openFolder(false));
+on('openWorkspace', () => openFolder(true));
 on('showFiles', () => {
   showTree();
   folded.clear();

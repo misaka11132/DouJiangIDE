@@ -49,7 +49,13 @@
         <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
         <button id="hideTree" title="向左收起工作区" class="icon narrow"><i data-i="ChevronLeft"></i></button>
       </div>
-      <button id="openFolder" class="subtle"><i data-i="FolderOpen"></i>添加文件夹</button>
+      <div class="treeBtns">
+        <button id="openFolder" class="subtle"><i data-i="FolderOpen"></i>添加文件夹</button>
+        <button id="openWorkspace" class="subtle" title="打开整个实训目录并保留多级树"><i data-i="Layers"></i>打开实训目录</button>
+      </div>
+      <div id="scopeBar">
+        <label class="scopeRow"><span>编译项目</span><select id="scopeSelect" title="自动识别或手动指定当前编译项目"></select></label>
+      </div>
       <div id="files"></div>
       <div id="fileActions">
         <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或 ZIP</button>
@@ -152,6 +158,7 @@
   </footer>
 </div>
 <input type="file" id="folderPicker" multiple webkitdirectory hidden>
+<input type="file" id="workspacePicker" multiple webkitdirectory hidden>
 <input type="file" id="picker" multiple accept=".zip,.uvproj,.c,.h,.hex,.ihx" hidden>
 <div id="toast" role="status" hidden></div>
 <div id="veil" hidden><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="question">

@@ -199,6 +199,67 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.reload();p.wait_for_selector('#title',state='attached')
     assert p.input_value('#boot')=='2400' and p.input_value('#rate')=='57600' and p.input_value('#entryStep')=='first' and p.is_disabled('#exportHex')
     print('PASS cross-project and restart ISP settings persistence without leaking HEX or confirm state')
+    # 6-level training directory: whole-tree import, lazy DOM rendering, auto/manual scope, isolation & stale-HEX guard.
+    deep=d/'实训基地'
+    p1=deep/'阶段1'/'模块A'/'单元1'/'实验1'/'src'
+    p1_inc=deep/'阶段1'/'模块A'/'单元1'/'实验1'/'inc'
+    p2=deep/'阶段1'/'模块A'/'单元1'/'实验2'/'src'
+    p3=deep/'阶段2'/'模块B'/'单元2'/'实验3'/'src'
+    for folder_dir in (p1,p1_inc,p2,p3): folder_dir.mkdir(parents=True)
+    (p1_inc/'cfg.h').write_text('#define PIN_A 6\n',encoding='utf8')
+    (p1/'main.c').write_text('#include <reg52.h>\n#include "../inc/cfg.h"\nsbit LED=P2^PIN_A;\nvoid main(void){LED=0;while(1){}}\n',encoding='utf8')
+    (p2/'main.c').write_text(src(7),encoding='utf8')
+    (p3/'main.c').write_text(src(0),encoding='utf8')
+    p.set_input_files('#workspacePicker',str(deep))
+    wait("document.querySelector('[data-path=\"实训基地/\"]') !== null")
+    # Lazy tree: 阶段2 is folded initially, so its children are NOT in DOM until expanded.
+    assert p.locator('.fileName[title^="实训基地/阶段2/"]').count()==0
+    assert p.locator('.rootTitle.projectScope').count()==1
+    assert '实验1' in p.locator('.rootTitle.projectScope').inner_text()
+    # Expand 阶段2 lazily level by level (6 levels total) and verify child DOM appears on demand.
+    for path_key in [
+        '实训基地/阶段2',
+        '实训基地/阶段2/模块B',
+        '实训基地/阶段2/模块B/单元2',
+        '实训基地/阶段2/模块B/单元2/实验3',
+        '实训基地/阶段2/模块B/单元2/实验3/src',
+    ]:
+        p.click(f'.rootTitle[data-path="{path_key}"] .branch')
+    assert p.locator('.fileName[title="实训基地/阶段2/模块B/单元2/实验3/src/main.c"]').count()==1
+    # Collapsing 阶段2 clears its lazy child DOM nodes again.
+    p.click('.rootTitle[data-path="实训基地/阶段2"] .branch')
+    assert p.locator('.fileName[title^="实训基地/阶段2/"]').count()==0
+    # Per-project parameter isolation (encoding & syntax) while keeping global ISP prefs.
+    p.select_option('#encoding','1')
+    p.select_option('#chip',str(0xf104))
+    p.select_option('#rate','57600')
+    build()
+    assert 'C2A680FE' in download('#flash','deep_p1.hex').read_text()
+    # Expand 实验2 and click its main.c -> auto-detected scope switches to 实验2, invalidates 实验1 HEX, isolates encoding!
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验2"] .branch')
+    p.click('.rootTitle[data-path="实训基地/阶段1/模块A/单元1/实验2/src"] .branch')
+    p.click('.fileName[title="实训基地/阶段1/模块A/单元1/实验2/src/main.c"]')
+    assert '实验2' in p.locator('.rootTitle.projectScope').inner_text()
+    assert p.is_disabled('#exportHex') and p.input_value('#encoding')=='0'
+    assert p.input_value('#chip')==str(0xf104) and p.input_value('#rate')=='57600'
+    build()
+    assert 'C2A780FE' in download('#flash','deep_p2.hex').read_text()
+    # Manual project pin back to 实验1 while viewing 实验2/main.c: scope highlights 实验1, HEX invalidated, compiles 实验1!
+    p.select_option('#scopeSelect','实训基地\x00阶段1/模块A/单元1/实验1')
+    assert p.is_disabled('#exportHex')
+    assert '实验1' in p.locator('.rootTitle.projectScope').inner_text()
+    assert p.input_value('#encoding')=='1'
+    build()
+    assert 'C2A680FE' in download('#flash','deep_manual_p1.hex').read_text()
+    # Restore auto mode -> switches scope back to 实验2 and clears stale 实验1 HEX!
+    p.select_option('#scopeSelect','__auto__')
+    assert p.is_disabled('#exportHex') and '实验2' in p.locator('.rootTitle.projectScope').inner_text()
+    # Async compile race: start compile on 实验2, immediately switch to 实验1 -> stale async result discarded!
+    p.click('#build')
+    p.click('.fileName[title="实训基地/阶段1/模块A/单元1/实验1/src/main.c"]')
+    p.wait_for_timeout(400)
+    assert p.is_disabled('#exportHex')
+    print('PASS 6-level training workspace, lazy tree, auto/manual project scope, param/HEX/async isolation')
     p.close()
     browser.close()
     assert not errors,errors

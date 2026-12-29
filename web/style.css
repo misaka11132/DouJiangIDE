@@ -545,10 +545,45 @@ article,
   gap: 10px;
   margin-top: 7px;
 }
-#openFolder {
+.treeBtns {
+  display: flex;
+  gap: 6px;
+  margin: 0 12px 8px;
+  flex-shrink: 0;
+}
+.treeBtns button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  height: 32px;
+  font-size: 12px;
+  gap: 5px;
   color: var(--teal);
-  margin: 0 12px 10px;
-  height: 34px;
+}
+.treeBtns button svg {
+  width: 14px;
+  height: 14px;
+}
+#scopeBar {
+  margin: 0 12px 6px;
+  flex-shrink: 0;
+}
+.scopeRow {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.scopeRow span {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+#scopeSelect {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 5px;
+  flex: 1 1 0;
+  min-width: 0;
 }
 #tree > .config,
 #fileActions {
@@ -560,6 +595,42 @@ article,
 #tree .folderRoot.selected {
   color: var(--teal);
   font-weight: 650;
+}
+#tree .rootTitle.projectScope {
+  background: var(--pale);
+  color: var(--teal);
+  font-weight: 650;
+}
+#tree .rootTitle.inScope:not(.projectScope),
+#tree .file.inScope:not(.active) {
+  box-shadow: inset 2px 0 0 var(--bright);
+}
+.scopeTag {
+  flex-shrink: 0;
+  font: 600 10px/1.2 system-ui, sans-serif;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: #fff;
+  margin-left: 2px;
+}
+#tree .rootTitle .pinScope {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  opacity: 0;
+}
+#tree .rootTitle:hover .pinScope,
+#tree .rootTitle:focus-within .pinScope,
+#tree .rootTitle .pinScope.pinned {
+  opacity: 1;
+}
+#tree .rootTitle .pinScope.pinned svg {
+  color: var(--teal);
+}
+#tree .rootTitle .pinScope svg {
+  width: 13px;
+  height: 13px;
 }
 .branch {
   flex: 1;

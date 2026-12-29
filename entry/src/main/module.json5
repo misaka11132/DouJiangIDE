@@ -20,6 +20,17 @@
       "skills": [{
         "entities": ["entity.system.home"],
         "actions": ["action.system.home"]
+      }, {
+        "entities": ["entity.system.default"],
+        "actions": ["ohos.want.action.viewData", "ohos.want.action.sendData"],
+        "uris": [
+          { "scheme": "file", "utd": "general.c-source", "maxFileSupported": 16 },
+          { "scheme": "file", "utd": "general.c-header", "maxFileSupported": 16 },
+          { "scheme": "file", "utd": "general.plain-text", "maxFileSupported": 16 },
+          { "scheme": "file", "utd": "general.json", "maxFileSupported": 16 },
+          { "scheme": "file", "utd": "general.zip-archive", "maxFileSupported": 1 },
+          { "scheme": "file", "type": "application/octet-stream", "maxFileSupported": 1 }
+        ]
       }]
     }]
   }

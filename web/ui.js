@@ -26,6 +26,8 @@ import {
   Sun,
   Trash2,
   ChevronDown,
+  ChevronUp,
+  AlertTriangle,
   Cable,
   Download,
   FileBox,
@@ -40,6 +42,9 @@ import {
   Pencil,
   FileDown,
   FolderPlus,
+  Target,
+  MoreHorizontal,
+  History,
   createElement,
 } from 'lucide';
 const icons = {
@@ -69,6 +74,8 @@ const icons = {
   Sun,
   Trash2,
   ChevronDown,
+  ChevronUp,
+  AlertTriangle,
   Cable,
   Download,
   FileBox,
@@ -83,6 +90,9 @@ const icons = {
   Pencil,
   FileDown,
   FolderPlus,
+  Target,
+  MoreHorizontal,
+  History,
 };
 export const icon = (name) => createElement(icons[name], { 'aria-hidden': 'true' });
 export const $ = (id) => document.getElementById(id);
@@ -124,6 +134,11 @@ export function ask(title, explanation, accept = '确定', initial = null, alt =
     panel.replaceChildren();
     const finish = (val) => {
       $('veil').hidden = true;
+      const pv = $('zipPreview');
+      if (pv) {
+        pv.hidden = true;
+        pv.replaceChildren();
+      }
       dialogClose = null;
       resolve(val);
     };
@@ -158,10 +173,20 @@ document.addEventListener('keydown', (e) => {
   }
 });
 export const clock = () => new Date().toTimeString().slice(0, 8);
-export function log(message, kind = '', jump) {
+export function log(message, kind = '', jump, extra = null) {
   const box = $('output'),
     row = el('div', kind);
-  row.append(el('time', '', clock()), el('span', '', message));
+  const body = el('div', 'logBody');
+  body.append(el('span', 'logRaw', message));
+  if (extra && (extra.zh || extra.hint)) {
+    const zh = el('div', 'diagZh');
+    const parts = [];
+    if (extra.zh) parts.push('中文：' + extra.zh);
+    if (extra.hint) parts.push('建议：' + extra.hint);
+    zh.textContent = parts.join('　');
+    body.append(zh);
+  }
+  row.append(el('time', '', clock()), body);
   if (jump) {
     row.classList.add('tap');
     row.tabIndex = 0;
@@ -177,30 +202,33 @@ export function log(message, kind = '', jump) {
   if (!selecting(box)) box.scrollTop = box.scrollHeight;
 }
 const article = document.querySelector('article');
-export function panel(serial = false) {
+export function panel(mode = false) {
+  const tab = mode === true || mode === 'serial' ? 'serial' : mode === 'problems' ? 'problems' : 'output';
   setFocus(false);
   article.classList.remove('small');
-  $('output').hidden = serial;
-  $('serial').hidden = !serial;
-  $('outputTab').classList.toggle('chosen', !serial);
-  $('serialTab').classList.toggle('chosen', serial);
-  article.classList.toggle('serialOn', serial);
-  if (serial && window.innerWidth < 621) article.classList.add('big');
+  $('output').hidden = tab !== 'output';
+  $('problems').hidden = tab !== 'problems';
+  $('serial').hidden = tab !== 'serial';
+  $('outputTab').classList.toggle('chosen', tab === 'output');
+  $('problemsTab').classList.toggle('chosen', tab === 'problems');
+  $('serialTab').classList.toggle('chosen', tab === 'serial');
+  article.classList.toggle('serialOn', tab === 'serial');
+  if (tab === 'serial' && window.innerWidth < 621) article.classList.add('big');
 }
 // Sidebars dock only when there is room. Drawer state is temporary, the user's
 // preferred widths and docked visibility survive rotation and process restarts.
 const root = document.body.classList;
 const clamp = (x, min, max) => Math.max(min, Math.min(x, max));
-const layout = { left: 0, right: 0, height: 0, treeOff: false, rightOff: false, collapsed: false };
+const layout = { left: 0, right: 0, height: 0, treeOff: false, rightOff: false, collapsed: true };
 let changed = () => {};
 const edges = () => Math.round(document.querySelector('main').getBoundingClientRect().width);
 function redraw() {
   const width = edges();
-  const l = layout.left || (width >= 1500 ? 238 : 218),
-    r = layout.right || (width >= 1500 ? 306 : 276);
+  const l = layout.left || (width >= 1500 ? 220 : 188),
+    r = layout.right || (width >= 1500 ? 286 : 264);
   const two = width > 990 && !layout.treeOff && !layout.rightOff;
   const room = width - 370;
-  const left = clamp(l, 202, Math.min(460, two ? room - 250 : room));
+  const left = clamp(l, 176, Math.min(460, two ? room - 250 : room));
   const right = clamp(r, 250, Math.min(510, two ? room - left : room));
   for (const [side, w] of [
     ['left', left],
@@ -271,10 +299,14 @@ export function initPanels(save) {
     }
   };
   on('outputTab', () => {
-    panel(false);
+    panel('output');
     article.classList.remove('big');
   });
-  on('serialTab', () => panel(true));
+  on('problemsTab', () => {
+    panel('problems');
+    article.classList.remove('big');
+  });
+  on('serialTab', () => panel('serial'));
   on('expand', () => {
     article.classList.remove('small');
     article.classList.toggle('big');
@@ -284,7 +316,7 @@ export function initPanels(save) {
     article.classList.toggle('small');
   });
   for (const [key, id, node, low, high] of [
-    ['left', 'leftGrip', 'tree', 202, 460],
+    ['left', 'leftGrip', 'tree', 176, 460],
     ['right', 'rightGrip', 'inspector', 250, 510],
     ['height', 'grip', 'bottom', 92, 1600],
   ]) {
@@ -338,6 +370,10 @@ export function initPanels(save) {
     redraw();
   });
   new ResizeObserver(redraw).observe(document.querySelector('main'));
+  // Rotation, split panes and Markdown controls can all narrow the tab strip.
+  new ResizeObserver(() => {
+    $('tabs').querySelector('.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }).observe($('tabs'));
   // A drag over a selectable caption must never activate its action on release.
   let down;
   document.addEventListener(
@@ -362,14 +398,37 @@ export function initPanels(save) {
   );
   redraw();
 }
-export const themes = [
-  ['mint', '薄荷白', false, '#f3f6f8', '#087865', '#8243ac'],
-  ['night', '深海青', true, '#17212a', '#76dfc8', '#d0a5ff'],
-  ['blue', '深空蓝', true, '#1e1e1e', '#569cd6', '#ce9178'],
-  ['plum', '暮色紫', true, '#241e35', '#b799ff', '#ff9dba'],
-  ['olive', '橄榄黑', true, '#272822', '#a6e22e', '#f92672'],
-  ['paper', '暖砂白', false, '#fdf6e3', '#277cab', '#c96d32'],
-];
+const modes = { light: '浅色', dark: '深色', system: '跟随设备' };
+const colors = {
+  blue: ['海蓝', '#1666d8', '#77baff'],
+  teal: ['青绿', '#007769', '#63deca'],
+  violet: ['紫罗兰', '#7643bf', '#c6aaff'],
+  coral: ['珊瑚', '#b6422e', '#ffad9e'],
+  amber: ['琥珀', '#946000', '#eac67a'],
+};
+export function appearance(state) {
+  const { palette, accent } = state;
+  if (Object.hasOwn(modes, palette))
+    return { palette, accent: Object.hasOwn(colors, accent) ? accent : 'blue' };
+  const legacy = {
+    mint: ['light', 'teal'], night: ['dark', 'teal'], blue: ['dark', 'blue'],
+    plum: ['dark', 'violet'], olive: ['dark', 'amber'], paper: ['light', 'amber'],
+  };
+  const [mode, color] = Object.hasOwn(legacy, palette) ? legacy[palette] : [state.night ? 'dark' : 'light', 'teal'];
+  return { palette: mode, accent: color };
+}
+export const deviceDark = matchMedia('(prefers-color-scheme: dark)');
+export function paintTheme(palette, accent) {
+  const dark = palette === 'system' ? deviceDark.matches : palette === 'dark';
+  const html = document.documentElement;
+  html.classList.toggle('dark', dark);
+  html.dataset.palette = palette;
+  html.dataset.accent = accent;
+  html.style.setProperty('--teal', colors[accent][dark ? 2 : 1]);
+  for (const b of $('themes').querySelectorAll('button'))
+    b.setAttribute('aria-pressed', b.dataset.theme === palette || b.dataset.accent === accent);
+  return dark;
+}
 let activeMenu = null;
 export function dismissMenu(focus = false) {
   if (!activeMenu) return false;
@@ -377,20 +436,95 @@ export function dismissMenu(focus = false) {
   activeMenu = null;
   menu.hidden = true;
   trigger.setAttribute('aria-expanded', 'false');
-  if (focus) trigger.focus();
+  if (focus) trigger.focus({ preventScroll: true });
   return true;
 }
+export function showMenu(trigger, menu) {
+  const same = activeMenu?.trigger === trigger && activeMenu.menu === menu;
+  dismissMenu();
+  if (same) return;
+  activeMenu = { trigger, menu };
+  trigger.setAttribute('aria-expanded', 'true');
+  const rect = trigger.getBoundingClientRect();
+  const bounds = $('ide').getBoundingClientRect();
+  menu.style.maxWidth = bounds.width - 12 + 'px';
+  menu.style.maxHeight = bounds.height - 12 + 'px';
+  menu.hidden = false;
+  const above = rect.top - bounds.top - 11;
+  const below = bounds.bottom - rect.bottom - 11;
+  const up = menu.offsetHeight > below && above > below;
+  const available = up ? above : below;
+  if (available >= 100) menu.style.maxHeight = available + 'px';
+  const top = up ? rect.top - menu.offsetHeight - 5 : rect.bottom + 5;
+  menu.style.left = clamp(rect.left, bounds.left + 6, bounds.right - menu.offsetWidth - 6) + 'px';
+  menu.style.top = clamp(top, bounds.top + 6, bounds.bottom - menu.offsetHeight - 6) + 'px';
+  const selected = menu.querySelector('[aria-pressed="true"],[aria-selected="true"]:enabled');
+  menu.tabIndex = -1;
+  (selected || menu.querySelector('button:enabled') || menu).focus({ preventScroll: true });
+  menu.scrollTop = selected ? selected.offsetTop - menu.clientHeight / 2 : 0;
+}
+export function showOptions(select, trigger = select) {
+  if (select.disabled) return;
+  const menu = $('optionMenu');
+  menu.style.width = Math.max(select.id === 'scopeSelect' ? 290 : 180, trigger.offsetWidth) + 'px';
+  menu.setAttribute('aria-label', select.title || select.labels[0]?.firstChild.textContent || '选项');
+  menu.replaceChildren();
+  for (const opt of select.options) {
+    const b = el('button', '', opt.label);
+    b.role = 'option';
+    b.disabled = opt.disabled;
+    b.setAttribute('aria-selected', opt.selected);
+    if (opt.selected) b.append(icon('Check'));
+    b.onclick = () => {
+      dismissMenu(true);
+      if (select.disabled || opt.disabled || opt.selected || opt.parentElement !== select) return;
+      select.value = opt.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    menu.append(b);
+  }
+  showMenu(trigger, menu);
+}
+function initSelect(select) {
+  select.setAttribute('aria-controls', 'optionMenu');
+  select.setAttribute('aria-expanded', 'false');
+  // Keep the select as the sole value/disabled state, suppress the system picker.
+  select.onmousedown = (e) => e.preventDefault();
+  let tapping = false;
+  select.onpointerdown = () => { tapping = true; };
+  select.onpointercancel = () => { tapping = false; };
+  select.addEventListener('touchend', (e) => {
+    if (!tapping || !e.cancelable) return;
+    e.preventDefault();
+    showOptions(select);
+  }, { passive: false });
+  select.onclick = (e) => {
+    e.preventDefault();
+    showOptions(select);
+  };
+  select.onkeydown = (e) => {
+    if (!['Enter', ' ', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'F4'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showOptions(select);
+  };
+}
 export function initMenus(apply) {
-  for (const [id, title, , bg, one, two] of themes) {
-    const b = el('button', 'swatch');
-    const c = el('span', 'colors');
-    c.style.background = bg;
-    c.style.setProperty('--one', one);
-    c.style.setProperty('--two', two);
+  for (const [id, title] of Object.entries(modes)) {
+    const b = el('button', '', title);
     b.dataset.theme = id;
-    b.append(c, el('span', '', title), icon('Check'));
     b.onclick = () => apply(id);
-    $('themes').append(b);
+    $('modes').append(b);
+  }
+  for (const [id, [title, color]] of Object.entries(colors)) {
+    const b = el('button', 'swatch');
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.style.background = color;
+    b.dataset.accent = id;
+    b.append(icon('Check'));
+    b.onclick = () => apply(null, id);
+    $('colors').append(b);
   }
   for (const [name, list] of [
     ['export', 'exports'],
@@ -399,35 +533,27 @@ export function initMenus(apply) {
     const trigger = $(name),
       menu = $(list);
     trigger.onclick = () => {
-      const same = activeMenu?.menu === menu;
-      dismissMenu();
-      if (same) return;
       closeSides();
-      activeMenu = { menu, trigger };
-      menu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      const rect = trigger.getBoundingClientRect(),
-        bounds = $('ide').getBoundingClientRect();
-      const left = clamp(rect.left, bounds.left + 6, bounds.right - menu.offsetWidth - 6);
-      menu.style.left = left + 'px';
-      menu.style.top = rect.bottom + 5 + 'px';
-      menu.style.maxHeight = bounds.bottom - rect.bottom - 12 + 'px';
-      (menu.querySelector('[aria-pressed="true"]') || menu.querySelector('button:enabled'))?.focus({
-        preventScroll: true,
-      });
+      showMenu(trigger, menu);
     };
-    menu.addEventListener('click', (e) => {
-      if (e.target.closest('button')) dismissMenu(true);
-    });
   }
-  document.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.trigger.contains(e.target))
-        dismissMenu();
-    },
-    true,
-  );
+  $('exports').addEventListener('click', (e) => {
+    if (e.target.closest('button')) dismissMenu(true);
+  });
+  for (const select of document.querySelectorAll('#ide select')) initSelect(select);
+  const outside = (e) => {
+    if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.trigger.contains(e.target))
+      dismissMenu();
+  };
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('focusin', outside);
+  document.addEventListener('focusout', (e) => {
+    if (!e.relatedTarget && activeMenu?.menu.contains(e.target)) dismissMenu();
+  });
+  document.addEventListener('scroll', (e) => {
+    if (activeMenu && e.target.contains(activeMenu.trigger)) dismissMenu();
+  }, true);
+  addEventListener('blur', () => dismissMenu());
   document.addEventListener('keydown', (e) => {
     if (!activeMenu) return;
     if (e.key === 'Tab') {
@@ -453,7 +579,8 @@ export function selecting(box) {
   return s && !s.isCollapsed && box.contains(s.anchorNode) && box.contains(s.focusNode);
 }
 export function initLogs(serial) {
-  const current = () => ($('output').hidden ? $('serialLog') : $('output'));
+  const current = () =>
+    !$('serial').hidden ? $('serialLog') : !$('problems').hidden ? $('probList') : $('output');
   function all(box) {
     const range = document.createRange();
     range.selectNodeContents(box);

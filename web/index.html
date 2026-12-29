@@ -26,13 +26,14 @@
     <button id="focus" title="专注编辑  F11" class="icon" aria-pressed="false"><i data-i="Scan"></i></button>
     <button id="theme" title="配色主题" class="icon" aria-expanded="false" aria-controls="themes"><i data-i="Palette"></i></button>
     <div class="sep second"></div>
-    <button id="build" class="secondary" title="编译当前文件夹  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
-    <button id="flash" class="primary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
+    <button id="build" class="primary" title="编译当前文件夹  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
+    <button id="flash" class="secondary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
     <button id="rightBtn" class="icon" title="ISP 设置"><i data-i="PanelRight"></i></button>
   </header>
   <div id="exports" class="fly" hidden aria-label="导出">
     <h3>导出</h3>
     <button id="saveSource"><i data-i="FileDown"></i>当前文件<small>源文件</small></button>
+    <button id="shareSource"><i data-i="ArrowUpRight"></i>分享当前文件<small>系统</small></button>
     <button id="exportHex" disabled><i data-i="FileBox"></i>固件文件<small>HEX</small></button>
     <hr>
     <button id="saveDir"><i data-i="FolderArchive"></i>当前目录源码<small>ZIP</small></button>
@@ -40,21 +41,46 @@
     <button id="saveAll"><i data-i="Layers"></i>工作区备份<small>ZIP</small></button>
     <p id="exportNote"></p>
   </div>
-  <div id="themes" class="fly" hidden aria-label="配色主题"><h3>配色主题</h3></div>
+  <div id="themes" class="fly" hidden aria-label="配色主题">
+    <div><strong>外观</strong><small>实时预览</small></div>
+    <div id="modes" role="group" aria-label="外观"></div>
+    <h3>主题色</h3>
+    <div id="colors" role="group" aria-label="主题色"></div>
+  </div>
+  <div id="optionMenu" class="fly" role="listbox" hidden></div>
+  <div id="workspaceMenu" class="fly" hidden aria-label="工作区操作">
+    <button id="foldersBtn"><i data-i="FolderOpen"></i>打开文件夹<i data-i="ChevronRight"></i></button>
+    <button id="openSide"><i data-i="FolderArchive"></i>导入 ZIP</button>
+    <button id="recentBtn"><i data-i="History"></i>最近工作区<i data-i="ChevronRight"></i></button>
+    <hr>
+    <button id="newProject"><i data-i="FolderPlus"></i>新建文件夹</button>
+    <button id="add"><i data-i="FilePlus2"></i>新建文件</button>
+    <button id="scopeBtn"><i data-i="Target"></i>编译项目<i data-i="ChevronRight"></i></button>
+    <hr>
+    <button id="foldAll"><i data-i="Layers"></i>折叠全部</button>
+    <button id="hideTree"><i data-i="PanelLeft"></i>收起工作区</button>
+  </div>
+  <div id="foldersMenu" class="fly" hidden aria-label="打开文件夹">
+    <button id="openFolder"><i data-i="FolderOpen"></i>按项目拆分导入</button>
+    <button id="openWorkspace"><i data-i="Layers"></i>保留完整目录树</button>
+  </div>
+  <select id="scopeSelect" hidden title="编译项目"></select>
+  <div id="recentMenu" class="fly" hidden aria-label="最近工作区"></div>
+  <div id="treeMenu" class="fly" role="menu" hidden aria-label="文件与目录操作"></div>
   <main>
     <div id="shade"></div>
     <aside id="tree">
       <div class="sectionHead"><strong>工作区</strong><div class="grow"></div>
-        <button id="newProject" class="icon" title="新建文件夹"><i data-i="FolderPlus"></i></button>
-        <button id="add" class="icon" title="新建源文件或头文件"><i data-i="FilePlus2"></i></button>
-        <button id="hideTree" title="向左收起工作区" class="icon narrow"><i data-i="ChevronLeft"></i></button>
+        <button id="wsFind" class="icon" title="搜索工作区" aria-controls="wsSearch" aria-expanded="false"><i data-i="Search"></i></button>
+        <button id="wsMore" class="icon" title="工作区更多操作" aria-controls="workspaceMenu" aria-expanded="false"><i data-i="MoreHorizontal"></i></button>
       </div>
-      <button id="openFolder" class="subtle"><i data-i="FolderOpen"></i>添加文件夹</button>
+      <div id="wsSearch" hidden>
+        <input id="wsQuery" type="search" placeholder="搜索工作区" autocomplete="off" spellcheck="false" aria-label="搜索工作区">
+        <select id="wsMode" title="搜索范围"><option value="all">全部</option><option value="name">文件</option><option value="content">内容</option></select>
+      </div>
+      <div id="wsResults" hidden></div>
       <div id="files"></div>
-      <div id="fileActions">
-        <button id="openSide" class="quiet"><i data-i="FolderOpen"></i>打开文件或 ZIP</button>
-      </div>
-      <details class="config" id="config" open>
+      <details class="config" id="config">
         <summary><i data-i="Settings2"></i>编译配置<i data-i="ChevronDown"></i></summary>
         <label>源码语法<select id="language"><option value="1">C51 兼容模式</option><option value="0">SDCC 原生 C</option></select></label>
         <label>源码导出编码<select id="encoding"><option value="0">UTF-8</option><option value="1">GBK</option></select></label>
@@ -65,16 +91,18 @@
     <div id="leftGrip" class="split" role="separator" tabindex="0" aria-label="工作区宽度" aria-orientation="vertical"></div>
     <article>
       <section id="source">
-        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><div id="mdModes" hidden aria-label="Markdown 视图"><button type="button" data-md="edit" aria-pressed="true">编辑</button><button type="button" data-md="split" aria-pressed="false">分栏</button><button type="button" data-md="preview" aria-pressed="false">预览</button></div><button id="historyBtn" title="当前文件历史快照" class="icon"><i data-i="History"></i></button><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="recoveryBar" hidden role="status"><span id="recoveryMsg"></span><button type="button" id="recoveryHistory" class="subtle">查看历史</button><button type="button" id="recoveryDismiss" class="icon" title="关闭提示"><i data-i="X"></i></button></div>
         <div id="empty" hidden><i data-i="FilePlus2"></i><b>没有打开的标签</b><span>已关闭的文件仍保留在工作区</span><div><button id="showFiles" class="secondary">浏览文件</button><button id="reopen" class="subtle">重新打开</button></div></div>
-        <div id="editor"></div>
+        <div id="sourcePane"><div id="editor"></div><div id="mdPreview" hidden aria-label="Markdown 预览"></div></div>
         <div id="touchKeys"><button data-key="tab" title="补全或缩进">⇥</button><button data-key="complete" title="补全列表">ƒ</button><button data-key="deleteLines" title="删除选中行">⌫</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
       </section>
       <section id="bottom">
         <div id="grip" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="输出面板高度"></div>
         <div class="panelTabs">
-          <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i>构建输出</button>
-          <button id="serialTab" class="panelTab"><i data-i="Cable"></i>串口助手<span class="dot" hidden id="serialDot"></span></button>
+          <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i><span>构建输出</span></button>
+          <button id="problemsTab" class="panelTab"><i data-i="AlertTriangle"></i><span>问题</span><span id="probBadge" class="probBadge" hidden>0</span></button>
+          <button id="serialTab" class="panelTab"><i data-i="Cable"></i><span>串口助手</span><span class="dot" hidden id="serialDot"></span></button>
           <div class="grow"></div>
           <button class="icon" title="复制选区，未选择时复制全部" id="copyLog"><i data-i="Copy"></i></button>
           <button class="icon" title="删除选中的记录  Delete" id="deleteLog"><i data-i="Trash2"></i></button>
@@ -83,6 +111,20 @@
           <button class="icon" title="折叠或展开面板" id="min"><i data-i="ChevronDown"></i></button>
         </div>
         <div id="output" class="console" tabindex="0" aria-label="构建输出" aria-live="polite"></div>
+        <div id="problems" hidden aria-label="问题列表">
+          <div class="probBar">
+            <button type="button" class="probFilter active" data-filter="all">全部 <b id="probCountAll">0</b></button>
+            <button type="button" class="probFilter err" data-filter="error">错误 <b id="probCountErr">0</b></button>
+            <button type="button" class="probFilter warn" data-filter="warning">警告 <b id="probCountWarn">0</b></button>
+            <label class="probToggle"><input id="probCurOnly" type="checkbox">当前文件</label>
+            <label class="probToggle"><input id="probEn" type="checkbox" checked>英文</label>
+            <div class="grow"></div>
+            <button type="button" id="probPrev" class="icon" title="上一条问题"><i data-i="ChevronUp"></i></button>
+            <button type="button" id="probNext" class="icon" title="下一条问题"><i data-i="ChevronDown"></i></button>
+            <button type="button" id="probCopy" class="icon" title="复制筛选后的问题"><i data-i="Copy"></i></button>
+          </div>
+          <div id="probList" role="list"></div>
+        </div>
         <div id="serial" hidden>
           <div class="serialBar">
             <select id="baud" title="串口波特率"></select>
@@ -96,14 +138,19 @@
             <label>接收 <select id="rxMode"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select></label>
             <label><input id="stamp" type="checkbox" checked>时间戳</label>
             <label><input id="follow" type="checkbox" checked>滚动</label>
+            <label><input id="pauseDisplay" type="checkbox">暂停</label>
+            <span id="pauseHint" class="pauseHint" hidden></span>
             <label><input id="cycle" type="checkbox">定时</label><input id="interval" type="number" min="100" max="60000" value="1000" title="定时发送间隔"><span class="durationUnit">ms</span>
+            <button type="button" id="exportSerial" class="subtle" title="导出串口日志">导出日志</button>
           </div>
+          <div id="serialPresets" class="serialPresets" hidden aria-label="常用串口指令"></div>
           <div class="console" id="serialLog" tabindex="0" aria-label="串口记录"></div>
           <div class="sender">
             <select id="txMode" title="发送格式"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select>
             <input id="sendText" maxlength="1536" placeholder="00 01" autocomplete="off" spellcheck="false" list="commands">
             <datalist id="commands"></datalist>
             <select id="ending" title="附加结束符"><option value="none">不追加</option><option value="crlf">CRLF</option><option value="lf">LF</option><option value="cr">CR</option></select>
+            <button type="button" id="saveCmd" class="subtle" title="保存为常用指令">收藏</button>
             <button id="send" class="primary"><i data-i="ArrowUpRight"></i>发送</button>
           </div>
         </div>
@@ -115,10 +162,26 @@
       <div class="hardware">
         <div class="device"><i data-i="Usb"></i><div><b id="usb">CH340</b><span id="usbNote">自动识别串口</span></div><span class="signal"></span></div>
         <label>芯片型号<select id="chip"></select></label>
-        <div class="rates"><label>握手波特率<select id="boot"></select></label><label>下载波特率<select id="rate"></select></label></div>
-        <div id="entryMode">
-          <label>进入 ISP<select id="soft">
-            <option value="">手动重新上电</option>
+        <div id="ispModeWrap">
+          <label>进入 ISP 的方式<select id="ispMode">
+            <option value="smart">智能推荐（默认）</option>
+            <option value="cold">硬件自动冷启动（DTR/RTS）</option>
+            <option value="soft">软复位监听</option>
+            <option value="key" disabled>按键复位（当前型号不支持）</option>
+            <option value="manual">高级 · 手动重新上电</option>
+          </select></label>
+          <label>下载波特率<select id="rate"></select></label>
+          <label id="coldConfirmLine" class="checkRow" hidden><input id="coldConfirm" type="checkbox"><span>已确认兼容 DTR/RTS 断电电路</span></label>
+          <p id="ispModeHelp"></p>
+        </div>
+        <div id="deviceMemo" hidden><span id="deviceMemoText"></span><button type="button" id="clearMemo" class="linkBtn">清除</button></div>
+        <details id="advanced">
+          <summary>高级设置<span id="bootSummary"></span></summary>
+          <label>握手波特率<select id="boot"></select></label>
+        </details>
+        <div id="entryMode" hidden>
+          <label>监听固件与时钟<select id="soft">
+            <option value="">不启用监听</option>
             <option value="11x12">软复位 · 11.0592 MHz / 12T</option>
             <option value="11x6">软复位 · 11.0592 MHz / 6T</option>
             <option value="12x12">软复位 · 12 MHz / 12T</option>
@@ -132,7 +195,9 @@
           <p id="softHelp" hidden></p>
           <button class="subtle" id="testSoft" hidden><i data-i="ScanLine"></i>验证软复位</button>
         </div>
-        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片</button>
+        <button id="detect" class="secondary"><i data-i="ScanLine"></i>只检测芯片 · 不擦写</button>
+        <button id="compileBurn" class="primary" hidden><i data-i="Zap"></i>编译并烧录</button>
+        <button id="burn" class="primary" hidden><i data-i="Zap"></i><span id="burnLabel"></span></button>
       </div>
       <section class="firmware">
         <h3>程序文件</h3>
@@ -141,22 +206,51 @@
         <div id="fwSize"></div></div>
         <div class="firmBtns"><button class="subtle" id="pickHex"><i data-i="FolderOpen"></i>载入 HEX</button></div>
       </section>
-      <section id="ispStatus"><div><b id="stage">等待连接</b><span id="percent"></span></div><div class="meter"><div id="progress"></div></div><p id="detail">使用 USB 数据线连接 CH340。</p><button class="subtle" id="cancel" hidden>取消等待</button></section>
-      <button id="burn" class="primary"><i data-i="Zap"></i>开始烧录</button>
+      <section id="ispStatus"><div><b id="stage">等待连接</b><span id="percent"></span></div><div class="meter"><div id="progress"></div></div><p id="detail">使用 USB 数据线连接 CH340。</p><button class="linkBtn" id="copyIsp" hidden>复制脱敏诊断</button><button class="subtle" id="cancel" hidden>取消等待</button></section>
     </aside>
   </main>
   <footer>
     <button id="chipLink"><i data-i="Cpu"></i><span id="footChip"></span></button>
     <span id="runtime">SDCC 4.2.0</span><span id="state"></span><div class="grow"></div>
+    <button id="scopeLink" aria-expanded="false"><i data-i="Target"></i><span></span></button>
     <span id="pos"></span><span id="codec">UTF-8</span><span class="footMode">C51</span>
   </footer>
 </div>
 <input type="file" id="folderPicker" multiple webkitdirectory hidden>
-<input type="file" id="picker" multiple accept=".zip,.uvproj,.c,.h,.hex,.ihx" hidden>
+<input type="file" id="workspacePicker" multiple webkitdirectory hidden>
+<input type="file" id="picker" multiple accept=".zip,.uvproj,.c,.h,.md,.txt,.json,.asm,.hex,.ihx" hidden>
 <div id="toast" role="status" hidden></div>
 <div id="veil" hidden><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="question">
-  <h2 id="question"></h2><p id="explain"></p><input hidden id="answer" maxlength="240" autocomplete="off">
+  <h2 id="question"></h2><p id="explain"></p><div id="zipPreview" hidden></div><input hidden id="answer" maxlength="240" autocomplete="off">
   <div id="choices"></div>
+</div></div>
+<div id="historyVeil" hidden><div id="historyDialog" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+  <div class="histHead">
+    <div class="histTitleWrap"><h2 id="histTitle">文件历史</h2><span id="histMeta"></span></div>
+    <div class="histHeadBtns">
+      <button type="button" id="histSnapNow" class="subtle">立即快照</button>
+      <button type="button" id="histPrune" class="subtle" title="按时间和容量上限清理旧快照">清理旧快照</button>
+      <button type="button" id="histClearFile" class="subtle">清空本文件</button>
+      <button type="button" id="histClose" class="icon" title="关闭"><i data-i="X"></i></button>
+    </div>
+  </div>
+  <div class="histBody">
+    <div id="histList" role="listbox" aria-label="快照列表"></div>
+    <div class="histRight">
+      <div class="histPreviewBar">
+        <div class="histModeBtns">
+          <button type="button" data-hmode="content" aria-pressed="true">内容预览</button>
+          <button type="button" data-hmode="diff" aria-pressed="false">与当前差异</button>
+        </div>
+        <span id="histSelMeta"></span>
+      </div>
+      <div id="histPreview" aria-label="快照预览"></div>
+      <div class="histFoot">
+        <span class="histWarn">恢复前将自动备份当前内容，并使旧编译 HEX 失效。</span>
+        <button type="button" id="histRestore" class="primary" disabled>恢复此版本</button>
+      </div>
+    </div>
+  </div>
 </div></div>
 <script type="application/octet-stream" id="engine">@@ENGINE@@</script>
 <script type="application/octet-stream" id="notices">@@LICENSES@@</script>

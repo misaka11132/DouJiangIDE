@@ -573,6 +573,24 @@ test('USB endpoints, authorization, setup and cleanup', async () => {
   assert.deepEqual(t.commands[2], [0x9a, 0x1312, 0xd981]);
   assert.deepEqual(t.commands.at(-1), [0x9a, 0x2518, 0xdb]);
 });
+test('USB API exceptions report their stage and still close the claimed pipe', async () => {
+  for (const [api, stage] of [['getDevices', /枚举/], ['requestRight', /授权/],
+    ['connectDevice', /连接/], ['usbControlTransfer', /控制传输/], ['bulkTransfer', /接收/]]) {
+    const t = mockUSB();
+    kit.usbManager[api] = () => { throw Error('driver'); };
+    await assert.rejects(CH340.open(), stage);
+    const claimed = api.endsWith('Transfer') ? 1 : 0;
+    assert.equal(t.closed, claimed);
+    assert.equal(t.released, claimed);
+  }
+  const t = mockUSB();
+  const port = await CH340.open();
+  kit.usbManager.bulkTransfer = async () => { throw Error('driver'); };
+  await assert.rejects(port.send(Uint8Array.of(1)), /发送/);
+  kit.usbManager.releaseInterface = () => { throw Error('already removed'); };
+  port.close();
+  assert.equal(t.closed, 1);
+});
 test('Failed USB initialization closes pipe', async () => {
   const t = mockUSB();
   t.bad = true;

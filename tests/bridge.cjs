@@ -36,10 +36,16 @@ const helpers = {
   },
 };
 const disk = new Map();
+let shareMode = 'ok';
+let savedCalls = 0;
+const shareCalls = [];
+const mockFiles = new Map();
+let chosen = [], pickerOptions;
 const fileIo = {
-  OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4 },
+  OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_ONLY: 0 },
   openSync: (fd) => ({ fd }),
   closeSync: () => {},
+  mkdirSync: () => {},
   writeSync(fd, d) {
     const b = Buffer.from(d);
     disk.set(fd, b);
@@ -51,8 +57,44 @@ const fileIo = {
   },
   accessSync: (f) => disk.has(f),
   readTextSync: (f) => disk.get(f).toString('utf8'),
+  async open(uri) {
+    const entry = mockFiles.get(uri);
+    if (!entry) throw Error('missing mock file ' + uri);
+    return { fd: uri, name: entry.name };
+  },
+  async stat(fd) {
+    return { size: mockFiles.get(fd).data.length };
+  },
+  async read(fd, buf) {
+    const data = mockFiles.get(fd).data;
+    new Uint8Array(buf).set(data);
+    return data.length;
+  },
+  async write(_fd, buf) {
+    savedCalls++;
+    return buf.byteLength;
+  },
+  async close(file) {
+    mockFiles.get(file.fd).closed++;
+  },
 };
-const documents = load('isp/Documents.ets', { '@kit.ArkTS': helpers, '@kit.CoreFileKit': { fileIo } });
+const documents = load('isp/Documents.ets', {
+  '@kit.ArkTS': helpers,
+  '@kit.CoreFileKit': {
+    fileIo,
+    fileUri: { getUriFromPath: (p) => 'file://share' + p },
+    picker: {
+      DocumentSaveOptions: class {},
+      DocumentSelectOptions: class {},
+      DocumentViewPicker: class {
+        async select(opts) { pickerOptions = opts; return chosen; }
+        async save() {
+          return ['file://saved/out'];
+        }
+      },
+    },
+  },
+});
 const H = load('isp/Hex.ts', {}),
   S = load('isp/Stc.ts', { './Hex': H });
 const events = [],
@@ -119,13 +161,17 @@ class WebviewController {
     events.push(JSON.parse(script.slice(script.indexOf('...') + 3, -1)));
   }
 }
+const deviceInfo = { deviceType: 'phone' };
+let usbStatus = 'CH340 已接入';
+globalThis.canIUse = () => true;
 const { Index } = load(
   'pages/Index.ets',
   {
     '@kit.ArkUI': win,
+    '@kit.BasicServicesKit': { deviceInfo },
     '@kit.ArkWeb': { webview: { WebviewController } },
     '@kit.ArkTS': helpers,
-    '../isp/CH340': { CH340: Adapter, usbLabel: () => 'CH340 已接入' },
+    '../isp/CH340': { CH340: Adapter, usbLabel: () => usbStatus },
     '../isp/Documents': documents,
     '../isp/Stc': S,
     '../isp/Hex': H,
@@ -142,7 +188,14 @@ async function until(ok) {
 (async () => {
   const page = new Index();
   page.getUIContext = () => ({
-    getHostContext: () => ({ filesDir: 'private' }),
+    getHostContext: () => ({
+      filesDir: 'private',
+      cacheDir: '/cache',
+      async startAbility(want) {
+        if (shareMode === 'fail') throw Error('no share target');
+        shareCalls.push(want);
+      },
+    }),
     showAlertDialog: (obj) => {
       dialog = obj;
     },
@@ -154,6 +207,14 @@ async function until(ok) {
   assert.deepEqual(JSON.parse(events.find((x) => x[0] === 'safeArea')[1]), [60, 0, 31, 8]);
   await call('palette', { name: 'dark' });
   assert.equal(darkInk, '#FFFFFF');
+  deviceInfo.deviceType = '2in1';
+  await call('palette', { name: 'light' });
+  assert.equal(darkInk, '#FFFFFF');
+  deviceInfo.deviceType = 'phone';
+  globalThis.canIUse = () => false;
+  await call('palette', { name: 'light' });
+  assert.equal(darkInk, '#FFFFFF');
+  globalThis.canIUse = () => true;
   console.log('PASS fullscreen request, combined safe insets, system color contrast');
   const data = JSON.stringify({ text: '中文'.repeat(20000), special: '" \n </script> $applet' });
   await call('draft', { body: data });
@@ -183,6 +244,24 @@ async function until(ok) {
   assert.equal(opened, 0);
   assert.equal(page.pending, false);
   console.log('PASS malformed firmware rejected and no hardware access before confirm');
+  for (const state of ['等待 CH340', '请只接一块板', '后台']) {
+    await call('flash', { ...opt, entryMode: 'cold', coldVerified: true });
+    assert.equal(page.pending, true);
+    if (state === '后台') {
+      page.onPageHide();
+      page.onPageShow();
+    } else {
+      usbStatus = state;
+      page.refresh();
+      usbStatus = 'CH340 已接入';
+      page.refresh();
+    }
+    dialog.secondaryButton.action();
+    assert.equal(opened, 0);
+    assert.equal(page.pending, false);
+    assert.equal(events.at(-1)[0], 'idle');
+  }
+  console.log('PASS disconnect, ambiguous USB and background invalidate pending write confirmation');
   const open = call('connect', { bits: 8, parity: 'N', stop: 1, rate: 115200 });
   await until(() => page.uart);
   assert.deepEqual(openedArgs, [115200, 8, 'N', 1, true]);
@@ -232,6 +311,117 @@ async function until(ok) {
   await call('flash', { ...opt, probe: true, soft: true });
   assert.equal(opened, before);
   assert.match(events.at(-1)[1], /禁止写入/);
+  // dev.4: shareDocument (system + fallback + invalid name rejection) and incoming Want URIs
+  await call('share', { name: '../evil.c', body: 'YQ==' });
+  assert.equal(events.at(-1)[0], 'error');
+  await call('share', { name: 'notes.md', body: Buffer.from('# hi').toString('base64') });
+  assert.equal(events.at(-1)[0], 'shared');
+  assert.equal(events.at(-1)[1], 'system');
+  assert.equal(shareCalls[0].action, 'ohos.want.action.sendData');
+  assert.equal(shareCalls[0].type, 'text/markdown');
+  shareMode = 'fail';
+  mockFiles.set('file://saved/out', { name: 'notes.txt', data: Buffer.alloc(0), closed: 0 });
+  await call('share', { name: 'notes.txt', body: Buffer.from('hi').toString('base64') });
+  assert.equal(events.at(-1)[0], 'shared');
+  assert.equal(events.at(-1)[1], 'saved');
+  assert.equal(savedCalls, 1);
+  const { zipSync } = require('../web/node_modules/fflate');
+  const zip = zipSync({ 'main.c': Buffer.from('void main(void){}') });
+  chosen = ['file://docs/archive'];
+  const archive = { name: '示例.ZIP', data: zip, closed: 0 };
+  mockFiles.set(chosen[0], archive);
+  for (const zipOnly of [true, false]) {
+    events.length = 0;
+    await call('open', { zipOnly });
+    assert.equal(pickerOptions.maxSelectNumber, zipOnly ? 1 : 48);
+    assert.match(pickerOptions.fileSuffixFilters[0], /\.zip/);
+    assert.equal(events.find(e => e[0] === 'part')[1], Buffer.from(zip).toString('base64'));
+    assert.equal(events.find(e => e[0] === 'file')[1], archive.name);
+    assert.equal(events.at(-1)[0], 'opened');
+  }
+  archive.data = Buffer.alloc(2097153);
+  await call('open', { zipOnly: true });
+  assert.match(events.at(-1)[1], /2 MiB/);
+  archive.name = 'wrong.c';
+  await call('open', { zipOnly: true });
+  assert.match(events.at(-1)[1], /ZIP/);
+  assert.equal(archive.closed, 4);
+  archive.name = 'ok.zip';
+  archive.data = zip;
+  const read = fileIo.read;
+  fileIo.read = async () => { throw Error('read failed'); };
+  await call('open', { zipOnly: true });
+  assert.match(events.at(-1)[1], /读取文件失败.*read failed/);
+  assert.equal(archive.closed, 5);
+  fileIo.read = read;
+  const write = fileIo.writeSync;
+  fileIo.writeSync = () => 0;
+  await call('draft', { body: 'incomplete' });
+  assert.match(events.at(-1)[1], /草稿未写完整/);
+  assert.equal(documents.loadDraft({ filesDir: 'private' }), data);
+  fileIo.writeSync = write;
+  chosen = [];
+  await call('open', { zipOnly: true });
+  assert.equal(events.at(-1)[0], 'opened');
+  console.log('PASS ZIP picker filters, original bytes, size/type limits and cancellation');
+  // Queue incoming external URIs (bad scheme rejected, deduped, delivered as opened('external') after draft)
+  mockFiles.set('file://ext/demo.md', { name: 'demo.md', data: Buffer.from('# external'), closed: 0 });
+  documents.queueIncomingUris(['/etc/passwd', 'file://ext/demo.md', 'file://ext/demo.md']);
+  assert.equal(documents.hasIncomingUris(), true);
+  events.length = 0;
+  await call('ready');
+  await until(() => events.some((e) => e[0] === 'opened'));
+  assert.deepEqual(events.find((e) => e[0] === 'opened'), ['opened', 'external', '', '0']);
+  assert.equal(mockFiles.get('file://ext/demo.md').closed, 1);
+  // Unsupported extension rejected cleanly
+  mockFiles.set('file://ext/bad.exe', { name: 'bad.exe', data: Buffer.from('MZ'), closed: 0 });
+  await assert.rejects(documents.readSharedUris(['file://ext/bad.exe']), /不支持/);
+  assert.equal(mockFiles.get('file://ext/bad.exe').closed, 1);
+  // EntryAbility Want URI capture across string, array, mixed array, null/undefined and non-string params
+  const queuedBatches = [];
+  const abilityMod = load('entryability/EntryAbility.ets', {
+    '@kit.AbilityKit': { AbilityConstant: {}, UIAbility: class {}, Want: {} },
+    '@kit.ArkUI': { window: {} },
+    '../isp/Documents': { queueIncomingUris: (list) => queuedBatches.push(list) },
+  });
+  const ability = new abilityMod.default();
+  const logged = [];
+  const originalError = console.error;
+  try {
+    console.error = msg => logged.push(msg);
+    ability.onWindowStageCreate({ loadContent() { throw Error('sync failure'); } });
+    ability.onWindowStageCreate({ loadContent: async () => { throw Error('async failure'); } });
+    await Promise.resolve();
+    assert.equal(logged.length, 2);
+    assert.match(logged[0], /sync failure/);
+    assert.match(logged[1], /async failure/);
+  } finally { console.error = originalError; }
+  ability.onCreate({}, {});
+  ability.onCreate({ uri: '', parameters: { 'ability.params.stream': '', 'ohos.aafwk.param.stream': null } }, {});
+  ability.onCreate({ parameters: { 'ability.params.stream': 42, 'ohos.aafwk.param.stream': { bad: true } } }, {});
+  ability.onCreate({ parameters: { 'ability.params.stream': true } }, {});
+  assert.equal(queuedBatches.length, 0);
+  ability.onCreate(
+    {
+      uri: 'file://ext/main.c',
+      parameters: {
+        'ability.params.stream': ['file://ext/a.h', 123, true, null, undefined, {}, '', 'content://ext/b.md'],
+        'ohos.aafwk.param.stream': 'datashare://ext/c.hex',
+      },
+    },
+    {},
+  );
+  ability.onNewWant({ parameters: { 'ability.params.stream': 'file://ext/single.txt' } }, {});
+  ability.onNewWant(
+    { parameters: { 'ohos.aafwk.param.stream': ['file://ext/x.zip', 0, false, 'file://ext/y.asm'] } },
+    {},
+  );
+  assert.deepEqual(queuedBatches, [
+    ['file://ext/main.c', 'file://ext/a.h', 'content://ext/b.md', 'datashare://ext/c.hex'],
+    ['file://ext/single.txt'],
+    ['file://ext/x.zip', 'file://ext/y.asm'],
+  ]);
+  console.log('PASS dev.4 share fallback, filename guard and external URI open isolation');
   page.aboutToDisappear();
   assert.deepEqual(Object.keys(listeners), []);
   console.log('PASS first-write confirmation, no trigger, probe-write refused, clean shutdown');

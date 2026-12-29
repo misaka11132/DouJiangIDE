@@ -32,15 +32,16 @@ def digest(blob):
 def check_project():
     app = json.loads(read('AppScope/app.json5'))['app']
     version = app['versionName']
-    require(app['bundleName'] == 'com.doujiang.stcisp', '请核对包名和草稿迁移方案')
-    require(isinstance(app['versionCode'], int) and app['versionCode'] > 20100, '请核对鸿蒙版本码')
+    require(app['bundleName'] == 'com.doujiang.ide', '请核对包名和草稿迁移方案')
+    require(isinstance(app['versionCode'], int) and app['versionCode'] > 10000, '升级版本码必须高于已上架的 10000')
     require(re.fullmatch(r'\d+\.\d+\.\d+', version), '版本号格式异常')
     for f in ('oh-package.json5', 'entry/oh-package.json5', 'web/package.json', 'web/package-lock.json'):
         obj = json.loads(read(f))
         require(obj['version'] == version, f + ' 版本不匹配')
         if f.endswith('lock.json'):
             require(obj['packages']['']['version'] == version, '前端锁文件的根包版本不匹配')
-    require('豆浆IDE ' + version + ' · C51' in read('web/app.js'), '请更新关于窗口')
+    require('__APP_VERSION__' in read('web/build.mjs'), '请保留构建期版本自动注入')
+    require("豆浆IDE ' + __APP_VERSION__ + ' · C51" in read('web/app.js'), '请使用自动注入版本更新关于窗口')
     page = read(RAW / 'index.html')
     require('IDE ' + version + ' ' in page and '@@ENGINE@@' not in page, '请重建内置网页')
     notice = read('THIRD_PARTY.txt')

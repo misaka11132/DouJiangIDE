@@ -100,28 +100,132 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.click('#output'); k.press('Control+a');k.press('Delete')
     assert rows.count()==0,rows.count()
     print('PASS drag across code and console, range deletion, log copy and keyboard select-all')
+    # Precise character selection (including detail=0 mouse events), context menu, IME, find/replace, cursor+scroll memory.
+    sample='#include <reg52.h>\n#define LED_PORT P2\nvoid main(void)\n{\n    LED_PORT = 0xFE;\n    LED_PORT = 0xFF;\n}\n'
+    edit(sample)
+    box=p.evaluate("""() => {
+        const line = document.querySelectorAll('.cm-line')[4];
+        const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let n, r = document.createRange();
+        while ((n = w.nextNode())) {
+            const i = n.textContent.indexOf('LED_PORT');
+            if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + 3); break; }
+        }
+        const b = r.getBoundingClientRect();
+        return { x1: b.left + 1, x2: b.right - 1, y: b.top + b.height / 2 };
+    }""")
+    # 1) ArkWeb-style detail=0 mouse drag over LED inside LED_PORT must NOT select the whole line
+    sel0=p.evaluate("""(b) => {
+        const line = document.querySelectorAll('.cm-line')[4];
+        line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 0, clientX: b.x1, clientY: b.y }));
+        document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 0, clientX: b.x2, clientY: b.y }));
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, buttons: 0, detail: 0, clientX: b.x2, clientY: b.y }));
+        return getSelection().toString();
+    }""", box)
+    assert sel0=='LED',repr(sel0)
+    # 2) Right-click context menu preserves LED selection and Cut removes only LED; Undo restores LED_PORT
+    p.evaluate("""(b) => {
+        const line = document.querySelectorAll('.cm-line')[4];
+        line.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: b.x1 + 4, clientY: b.y }));
+    }""", box)
+    assert p.is_visible('.editorMenu') and p.evaluate('getSelection().toString()')=='LED'
+    p.click('.editorMenu button[data-op="cut"]')
+    assert '    _PORT = 0xFE;' in text() and '    LED_PORT = 0xFF;' in text(),text()
+    k.press('Control+z')
+    assert text().count('LED_PORT')==3,text()
+    # 3) Normal mouse drag right-to-left over LED inside LED_PORT + cross-line partial drag
+    drag(box['x2'],box['y'],box['x1'],box['y'])
+    assert p.evaluate('getSelection().toString()')=='LED'
+    k.press('ArrowLeft')
+    box2=p.evaluate("""() => {
+        const line = document.querySelectorAll('.cm-line')[5];
+        const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let n, r = document.createRange();
+        while ((n = w.nextNode())) {
+            const i = n.textContent.indexOf('LED_PORT');
+            if (i >= 0) { r.setStart(n, i); r.setEnd(n, i + 3); break; }
+        }
+        const b = r.getBoundingClientRect();
+        return { x2: b.right - 1, y: b.top + b.height / 2 };
+    }""")
+    drag(box['x1'],box['y'],box2['x2'],box2['y'])
+    assert p.evaluate('getSelection().toString()')=='LED_PORT = 0xFE;\n    LED'
+    # 4) Find & Replace via Ctrl+H, Undo & Redo
+    k.press('Control+h')
+    p.wait_for_selector('.cm-search input[name="replace"]')
+    p.fill('.cm-search input[name="search"]','LED_PORT')
+    p.fill('.cm-search input[name="replace"]','OUT_PORT')
+    p.click('.cm-search button[name="replaceAll"]')
+    assert text().count('OUT_PORT')==3 and 'LED_PORT' not in text(),text()
+    k.press('Escape');p.click('.cm-content');k.press('Control+z')
+    assert text().count('LED_PORT')==3,text()
+    k.press('Control+y')
+    assert text().count('OUT_PORT')==3,text()
+    # 5) Chinese IME composition input does not break editor or trigger shortcuts
+    edit('// ')
+    clickLine(1)
+    p.evaluate("""() => {
+        const el = document.querySelector('.cm-content');
+        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 's', ctrlKey: true, isComposing: true }));
+        el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '点亮指示灯' }));
+    }""")
+    k.insert_text('点亮指示灯')
+    assert '// 点亮指示灯' in text(),text()
+    # 6) Cursor & scroll memory across tab switch and reload
+    tall='\n'.join(f'/* line {i} */' for i in range(1, 140))+'\n#include <reg52.h>\nvoid main(void){while(1){}}\n'
+    edit(tall)
+    p.click('#wsMore');p.click('#add');p.fill('#answer','extra.h');p.click('#choices .primary')
+    p.click('.tabName[title$="/main.c"]')
+    p.evaluate("""() => {
+        const sc = document.querySelector('.cm-scroller');
+        sc.scrollTop = 900;
+    }""")
+    p.locator('.cm-line').last.click()
+    pos_before=p.inner_text('#pos')
+    scroll_before=p.evaluate("document.querySelector('.cm-scroller').scrollTop")
+    assert scroll_before>400,scroll_before
+    p.click('.tabName[title$="/extra.h"]')
+    p.click('.tabName[title$="/main.c"]')
+    p.wait_for_timeout(120)
+    assert p.inner_text('#pos')==pos_before and abs(p.evaluate("document.querySelector('.cm-scroller').scrollTop")-scroll_before)<40
+    menu('save');p.reload();p.wait_for_selector('.cm-content');p.wait_for_timeout(120)
+    assert p.inner_text('#pos')==pos_before and abs(p.evaluate("document.querySelector('.cm-scroller').scrollTop")-scroll_before)<60
+    p.click('.tabName[title$="/extra.h"]');p.click('.file.active .moreAction');p.click('#treeMenu button:has-text("删除文件")');p.click('#choices .primary')
+    edit(code);compile()
+    print('PASS precise char/detail=0/cross-line selection, context menu, find/replace, IME and cursor/scroll memory')
     menu('theme')
-    for item in ['night','plum','olive','paper','mint','blue']:
-        if not p.is_visible('#themes'):menu('theme')
-        p.click('[data-theme="'+item+'"]')
-        assert p.get_attribute('html','data-palette')==item
+    for mode in ['light','dark','system']:
+        p.click(f'[data-theme="{mode}"]')
+        assert p.get_attribute('html','data-palette')==mode
+        for color in ['teal','coral','violet','amber','blue']:
+            p.click(f'[data-accent="{color}"].swatch')
+            assert p.is_visible('#themes') and p.get_attribute('html','data-accent')==color
+            assert p.locator('#colors [aria-pressed=true]').count()==1
+    for scheme in ['dark','light','dark']:
+        p.emulate_media(color_scheme=scheme)
+        p.wait_for_function("dark => document.documentElement.classList.contains('dark')===dark",arg=scheme=='dark')
+    k.press('Escape')
+    assert p.evaluate('document.activeElement.id')=='theme'
     menu('export');screenshot('exports')
-    assert p.locator('#exports button').count()==5
+    assert p.locator('#exports button').count()==6
     with p.expect_download() as f:menu('saveDir')
     path=Path(tmp)/'s.zip';f.value.save_as(path)
     with zipfile.ZipFile(path) as z:assert z.namelist()==['main.c']
     k.press('Control+Shift+s');assert p.is_visible('#exports');k.press('Escape')
     assert not p.is_visible('#exports')
-    print('PASS six themes, export menu, directory export contains sources only')
+    print('PASS three modes, five accents, export menu, directory export contains sources only')
+    if not p.is_visible('#language'):p.click('#config summary')
+    assert p.is_visible('#language')
     p.click('#config summary')
-    for grip,dx in [('leftGrip',60),('rightGrip',-48)]:
+    for grip,dx in [('leftGrip',90),('rightGrip',-48)]:
         r=p.locator('#'+grip).bounding_box()
         drag(r['x']+2,r['y']+170,r['x']+2+dx,r['y']+170)
     assert p.locator('#tree').bounding_box()['width']>264
     assert p.locator('#inspector').bounding_box()['width']>308
-    menu('hideTree');menu('hideRight');menu('save')
+    menu('wsMore');menu('hideTree');menu('hideRight');menu('save')
     p.reload();p.wait_for_selector('.cm-content')
-    assert p.get_attribute('html','data-palette')=='blue'
+    assert p.get_attribute('html','data-palette')=='system' and p.get_attribute('html','data-accent')=='blue'
     for node,btn in [('tree','treeBtn'),('inspector','rightBtn')]:
         assert not p.is_visible('#'+node)
         menu(btn);assert p.is_visible('#'+node)
@@ -133,14 +237,23 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     print('PASS dock drag, collapse, restore width and config, F11 focus')
     menu("save")
     ws=p.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2'))")
+    for legacy,mode,color in [('mint','light','teal'),('night','dark','teal'),('blue','dark','blue'),
+                              ('plum','dark','violet'),('olive','dark','amber'),('paper','light','amber'),
+                              (None,'dark','teal')]:
+        old=dict(ws,palette=legacy,night=True)
+        old.pop('accent')
+        p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(old))
+        p.reload();p.wait_for_selector('.cm-content')
+        assert p.get_attribute('html','data-palette')==mode and p.get_attribute('html','data-accent')==color
+    print('PASS legacy palette and night migration')
     ws['layout']={}; ws['folders']=[dict(ws['folders'][0],name='long_directory_for_lesson_'+str(i)) for i in range(24)]
     ws['current']=ws['folders'][0]['name'];ws['tabs']=[ws['current']+'/main.c']
     p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(ws))
     p.reload();p.wait_for_selector('#title')
     for n in [0,9,23]:
-        btn=p.locator('.removeFolder').nth(n);btn.scroll_into_view_if_needed()
+        btn=p.locator('.folderRoot .moreAction').nth(n);btn.scroll_into_view_if_needed()
         assert btn.evaluate("""e=>{let r=e.getBoundingClientRect(),a=document.getElementById('files').getBoundingClientRect();return r.right<a.right-14 && e.contains(document.elementFromPoint(r.right-4,r.top+r.height/2))}""")
-    btn.click();assert p.is_visible('#veil');k.press('Escape')
+    btn.click();p.click('#treeMenu button:has-text("移出工作区")');assert p.is_visible('#veil');k.press('Escape')
     ws['folders'][0]['files']={'main.c':code,'other.h':'void delay_from_header(unsigned int ticks);','other.c':'static void delay_hidden(void) {}'}
     ws['folders'][1]['files']={'main.c':'void delay_unrelated(void) {}'}
     p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(ws))
@@ -153,6 +266,12 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     print('PASS overflow tree hit test and close confirmation at end of a 24-folder workspace')
     p.close()
     p=start(True,True);k=p.keyboard
+    p.touchscreen.tap(400, 200)
+    p.evaluate("""() => {
+        const cm = document.querySelector('.cm-content');
+        cm.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 400, clientY: 200 }));
+    }""")
+    assert not p.is_visible('.editorMenu')
     menu('detect')
     p.evaluate("djReceive('target','11x12');djReceive('idle')")
     menu('useClock');p.click('#choices .primary')
@@ -183,7 +302,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.uncheck('#stamp')
     assert p.locator('#serialLog>div').count()==0 and 'RX 6' in p.inner_text('#counter')
     print('PASS serial record deletion survives redraw with traffic counts intact')
-    menu('outputTab'); menu('theme');p.click('[data-theme="blue"]')
+    menu('outputTab'); menu('theme');p.click('[data-theme="dark"]');k.press("Escape")
     p.select_option('#soft','')
     p.evaluate("djReceive('usb','CH340 已接入');djReceive('safeArea','[20,0,18,0]')")
     for width,height in [(286,654),(320,615),(360,740),(390,844),(443,810),(540,720),(615,720),(700,720),(768,900),(821,650),(920,670),(998,720),(1140,700),(1350,906),(1960,1070),(1040,390),(852,330)]:

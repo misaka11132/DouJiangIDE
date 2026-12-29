@@ -52,6 +52,9 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
             z.writestr('test/old.hex','deliberately-invalid')
     p=ctx.new_page();start(p)
     p.set_input_files('#picker',str(course))
+    p.wait_for_selector('#zipPreview:not([hidden])')
+    assert 'test/main.c' in p.inner_text('#zipPreview') and 'old.hex' in p.inner_text('#zipPreview')
+    p.locator('#choices .primary').click()
     wait(p,"document.querySelector('#encoding').value==='1'")
     src=p.inner_text('.cm-content')
     assert 'LED1=P2^0' in src and '�' not in src
@@ -122,6 +125,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.select_option('#chip',str(0xf104));assert p.is_disabled('#burn')
     print('PASS mock native flash payload and chip-change guard')
     p.select_option('#chip',str(0xf002))
+    p.click('#advanced summary')
     p.select_option('#soft','11x12')
     p.click('#choices .primary')
     wait(p,"document.querySelector('#fwInfo').textContent.includes('含软复位')")
@@ -131,7 +135,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert not q['soft'] and q['profile']=='11x12' and q['boot']==2400 and 'D54A495350A639C3' in q['body']
     p.select_option('#soft','')
     assert p.is_disabled('#burn')
-    p.click('#openFolder')
+    p.click('#wsMore');p.click('#foldersBtn');p.click('#openFolder')
     assert p.evaluate("sent.some(x=>x.op==='folder')")
     p.evaluate('''() => {
       for (const [name,body] of [['实验一/src/main.c','#include "../inc/pin.h"\\nvoid main(){LED=0;while(1){}}'],

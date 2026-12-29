@@ -4,15 +4,26 @@
 
 DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
 
-本次在 Linux 的 HarmonyOS 命令行环境中验证，目标 API 13，兼容 API 12，SDK 为 5.0.1.106 Beta3。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
+用户已在版本号更新前完成 HAP 构建，未提供该次构建的哈希值或警告明细。请在 DevEco Studio 重新构建，用 `python3 scripts/check_repo.py path/to/output.hap` 核对新包为 `com.doujiang.ide`、`1.0.1`、`10001`。
+
+此前的 Linux 命令行验证使用 HarmonyOS SDK 5.0.1.106 Beta3，目标 API 13，兼容 API 12。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
 
 ~~~sh
 node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p buildMode=release clean assembleApp --no-daemon
 ~~~
 
-> **1.0.1 开发分支提示**：本文档对应当前 `main` 分支（`v1.0.0` 历史归档源码，`com.doujiang.stcisp` / `20101`）。`1.0.1` 开发预览位于 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 分支，已对齐正式包名 `com.doujiang.ide`（基线 `10000`），新增可复用无签名 HAP 构建脚本 [`scripts/build_hap.sh`](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh)、`web/build.mjs` 自动注入关于窗口版本号与脱敏[发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)。本 `main` 分支不包含上述开发脚本，请以[开发分支构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md)为准。
+也可直接调用仓库内可复用的无签名 HAP 构建脚本（默认自动探测 `$HOME/.local/opt/` 下的隔离 JDK 与 `command-line-tools`，将产物输出至仓库外 `../doujiangide-hap-out` 并自动执行 `scripts/check_repo.py` 校验）：
+
+~~~sh
+./scripts/build_hap.sh --check
+./scripts/build_hap.sh --cli /path/to/commandline-tools --release
+~~~
+
+官方 `Command Line Tools`（`>= 26.0.0` 推荐 JDK 21，`< 26.0.0` 推荐 JDK 17）须在浏览器登录华为开发者帐号后从 `https://developer.huawei.com/consumer/cn/download/command-line-tools-for-hmos` 下载并核对页面完整性校验值；官方指引见 `https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/ide-command-line-building-app/`。
 
 ## 前端与工具链
+
+更新版本时同步调整 `AppScope/app.json5` 的 `versionName` 与核实后的递增 `versionCode`、两级 `oh-package.json5`、`web/package.json`、`web/package-lock.json` 和 `THIRD_PARTY.txt`。`web/build.mjs` 在打包时自动读取 `AppScope/app.json5` 的 `versionName` 并注入 `web/app.js` 关于窗口；调整版本或前端代码后须重新执行 `npm --prefix web run build` 并提交 `rawfile/` 产物。上架与发布核对见 [发布说明](RELEASE.md)。
 
 架构从上到下为 CodeMirror 编辑器、C51 适配层、SDCC WebAssembly 工具、Intel HEX 校验，以及 ArkTS 的 CH340 和 STC89 协议。前端和原生层共用 Hex.ts 与 Stc.ts 中的配置。工程源代码传给独立 Worker，构建阶段不接收来自工程的任意命令。读写文档通过系统文件选择器，原生层再次校验 HEX 并显示覆盖确认框。
 
@@ -43,10 +54,19 @@ Node 测试使用 TypeScript 5.6.3。先安装 web 和 tests 两组依赖，串�
 ~~~sh
 npm --prefix web ci
 npm --prefix tests ci
+npm --prefix web run build
 npm --prefix tests test
+node tests/beta1.mjs
 python3 tests/ui.py
 python3 tests/workspace.py
 python3 tests/features.py
+python3 tests/menus.py
+python3 tests/selection.py
+python3 tests/dev4.py
+python3 tests/dev6.py
+python3 tests/dev7.py
+python3 tests/dev8.py
+python3 tests/beta1.py
 ~~~
 
 如已安装 uCsim 的 s51，可额外模拟验证 11.0592 MHz、12T 的点灯固件。下面的 HEX 输出仅供测试。
@@ -63,11 +83,11 @@ python3 tests/softisp.py soft.hex
 - ui.py 验证编辑器、导入导出、F7、错误定位、草稿恢复、布局、模拟 USB 桥接以及断网运行。
 - workspace.py 验证旧版草稿迁移、关闭与重开标签、同名 main.c 隔离、嵌套头文件、整个工作区 ZIP 往返、外部 HEX 保护、冲突拦截及减弱动效偏好。
 - features.py 覆盖真实键鼠输入、Tab 插入及撤销、离线编译、工程符号隔离、主题与布局持久化、长目录的关闭按钮、记录复制删除、模拟软复位状态和 17 种视口。
+- menus.py 与 selection.py 覆盖主题下拉、键盘焦点、触控长按、旋转时的活动标签，以及缩放和滚动后的拖选、引用高亮与剪贴板。
+- dev4.py、dev6.py、dev7.py、dev8.py 分别检查文档与 ZIP、诊断、ISP、串口与草稿。beta1.mjs 和 beta1.py 覆盖大型工作区及跨功能回归。
 - softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器可以检查新应答字节与寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
-测试记录见 tests/RESULTS.txt。真实鸿蒙 ArkWeb、USB 授权以及不同硬件仍需设备验证。
-
-> **1.0.1 开发分支扩展回归**：[`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 新增 `dev4.mjs`/`dev4.py`、`dev5.mjs`、`dev6.mjs`/`dev6.py`、`dev7.cjs`/`dev7.py`、`dev8.mjs`/`dev8.py` 与 `beta1.mjs`/`beta1.py` 离线回归及量化压力测试，并已通过 `uCsim s51` 模拟验证（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。用户已在 DevEco Studio 完成开发分支的 HAP 构建，待签名。本轮构建哈希值和最新警告明细未提供。串口助手待补测，覆盖升级待验证，详见[开发分支真机复验记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
+历次离线回归见[测试记录](../tests/RESULTS.txt)。[本轮真机复验](CHECK.md)仅覆盖实测环境，C7 串口助手和覆盖升级仍待验证。
 
 ## 核对版本和仓库
 
@@ -78,7 +98,7 @@ python3 scripts/check_repo.py
 python3 scripts/check_repo.py --history
 ~~~
 
-需要核对本机构建产物时，把一个或多个 HAP、APP 文件路径附在命令末尾。脚本会比对包名、两个版本字段、内置网页及许可文件。签名与真机安装另行检查。本分支校验基线为 `com.doujiang.stcisp` / `1.0.0` / `20101`；`misaka11132/dev-1.0.1` 分支的校验脚本已对齐 `com.doujiang.ide` 与基线版本码 `10000`。
+需要核对本机构建产物时，把一个或多个 HAP、APP 文件路径附在命令末尾。脚本会比对包名、两个版本字段、内置网页及许可文件。签名与真机安装另行检查。
 
 SDK 可能提示文件夹选择能力未覆盖全部设备。应用在运行时检查相应系统能力。若设备没有此能力或不能读取所选目录，使用 ZIP 导入。未配置签名时构建仅产生未签名包。
 

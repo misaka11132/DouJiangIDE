@@ -179,17 +179,21 @@ export function createCompletions(getProject, provider = null) {
     const prefix = state.sliceDoc(line.from, from),
       suffix = state.sliceDoc(pos, line.to);
     if (/^\s*#\s*include\s*[<"]/.test(prefix)) return null;
+    const scopeId = (project.name || '') + ':';
     const list = [file, ...Object.keys(project.files).filter((f) => f !== file)];
-    for (const [key] of cached) if (!Object.hasOwn(project.files, key)) cached.delete(key);
+    for (const [cacheKey] of cached)
+      if (!cacheKey.startsWith(scopeId) || !Object.hasOwn(project.files, cacheKey.slice(scopeId.length)))
+        cached.delete(cacheKey);
     const seen = new Map();
     let current;
     for (const key of list) {
       const source = key === file ? state.doc.toString() : project.files[key];
       if (source == null) continue;
-      let idx = cached.get(key);
+      const cacheKey = scopeId + key;
+      let idx = cached.get(cacheKey);
       if (!idx || source !== idx.text) {
         idx = { ...indexSource(source, key), text: source };
-        cached.set(key, idx);
+        cached.set(cacheKey, idx);
       }
       if (key === file) current = idx;
       for (const sym of idx.symbols) {

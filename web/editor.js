@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { toast } from './ui.js';
 import { createCompletions } from './completion.js';
 import { EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
@@ -7,7 +8,6 @@ import {
   highlightActiveLine,
   highlightActiveLineGutter,
   lineNumbers,
-  drawSelection,
   ViewPlugin,
   MatchDecorator,
   Decoration,
@@ -232,19 +232,20 @@ export function startEditor(parent, changed, position, getProject, provider = nu
   let states = new Map(),
     savedViews = new Map(),
     current = '',
-    lastTouch = 0,
-    lastClick = { time: 0, x: 0, y: 0, count: 0 };
-  function clickType(event) {
-    const now = Date.now();
-    const same =
-      now - lastClick.time < 420 &&
-      Math.abs(event.clientX - lastClick.x) < 6 &&
-      Math.abs(event.clientY - lastClick.y) < 6;
-    const detail = Number.isInteger(event.detail) && event.detail >= 1 && event.detail <= 3 ? event.detail : 0;
-    const count = detail || (same ? (lastClick.count % 3) + 1 : 1);
-    lastClick = { time: now, x: event.clientX, y: event.clientY, count };
-    return count;
-  }
+    lastTouch = 0;
+  // Missing click counts are single clicks, including rapid retries at the same offset.
+  let pendingDrag = null;
+  document.addEventListener('mouseup', (event) => {
+    const drag = pendingDrag;
+    pendingDrag = null;
+    if (!drag || event.button !== 0 || drag.file !== current || drag.doc !== v.state.doc) return;
+    // Some WebViews drop mousemove or report buttons=0. Complete the range on release.
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
+    const head = v.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    if (head !== v.state.selection.main.head || drag.anchor !== v.state.selection.main.anchor)
+      v.dispatch({ selection: { anchor: drag.anchor, head }, userEvent: 'select.pointer' });
+  });
+  addEventListener('blur', () => { pendingDrag = null; });
   function clickRange(state, pos, assoc, type) {
     if (type === 1) return EditorSelection.cursor(pos, assoc);
     if (type === 2) return state.wordAt(pos) || EditorSelection.cursor(pos, assoc);
@@ -257,7 +258,10 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     if (event.button !== 0) return null;
     const start = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY }, false);
     if (!start) return null;
-    const type = clickType(event);
+    const type = event.detail === 2 || event.detail === 3 ? event.detail : 1;
+    pendingDrag = !event.detail && !event.shiftKey && !event.ctrlKey && !event.metaKey
+      ? { anchor: start.pos, x: event.clientX, y: event.clientY, file: current, doc: view.state.doc }
+      : null;
     let startPos = start.pos,
       startAssoc = start.assoc,
       startSel = view.state.selection;
@@ -288,7 +292,7 @@ export function startEditor(parent, changed, position, getProject, provider = nu
   function cursor(state) {
     const sel = state.selection.main;
     const line = state.doc.lineAt(sel.head);
-    position(line.number, sel.head - line.from + 1);
+    position(line.number, sel.head - line.from + 1, sel.to - sel.from);
   }
   function stateFor(text, saved, name = '') {
     const max = text.length;
@@ -347,7 +351,6 @@ export function startEditor(parent, changed, position, getProject, provider = nu
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightActiveLine(),
-        drawSelection(),
         preciseMouse,
         highlightSpecialChars(),
         indentOnInput(),
@@ -578,9 +581,18 @@ export function startEditor(parent, changed, position, getProject, provider = nu
   const hideMenu = () => {
     menu.hidden = true;
   };
-  function writeClip(s) {
-    document.execCommand('copy');
-    navigator.clipboard?.writeText?.(s).catch(() => {});
+  async function writeClip(s) {
+    try {
+      if (document.execCommand('copy')) return true;
+    } catch { /* Try the asynchronous clipboard when available. */ }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(s);
+        return true;
+      }
+    } catch { /* Keep the source intact if permission was denied. */ }
+    toast('无法复制，请选中后使用系统复制。');
+    return false;
   }
   menu.onclick = async (e) => {
     const btn = e.target.closest('button[data-op]');
@@ -592,7 +604,8 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     const selected = v.state.sliceDoc(sel.from, sel.to);
     if (op === 'copy' && selected) writeClip(selected);
     else if (op === 'cut' && selected) {
-      writeClip(selected);
+      const before = v.state;
+      if (!(await writeClip(selected)) || before !== v.state) return;
       v.dispatch(v.state.replaceSelection(''), { userEvent: 'delete.cut' });
     } else if (op === 'paste') {
       try {

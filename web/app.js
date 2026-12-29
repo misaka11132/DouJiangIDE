@@ -234,7 +234,7 @@ const editor = startEditor(
     changed();
     if (!restoringSnapshot) scheduleAutoSnapshot(active);
   },
-  (l, c) => text('pos', '行 ' + l + '，列 ' + c),
+  (l, c, count) => text('pos', '行 ' + l + '，列 ' + c + (count ? ' · 已选 ' + count : '')),
   () => {
     const files = scopeFiles(project, activeScope);
     const prefix = activeScope ? activeScope + '/' : '';

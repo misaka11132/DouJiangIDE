@@ -80,7 +80,8 @@
     <div id="leftGrip" class="split" role="separator" tabindex="0" aria-label="工作区宽度" aria-orientation="vertical"></div>
     <article>
       <section id="source">
-        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><div id="mdModes" hidden aria-label="Markdown 视图"><button type="button" data-md="edit" aria-pressed="true">编辑</button><button type="button" data-md="split" aria-pressed="false">分栏</button><button type="button" data-md="preview" aria-pressed="false">预览</button></div><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="tabBar"><div id="tabs"></div><button id="newTab" class="icon" title="新建文件"><i data-i="Plus"></i></button><div class="grow"></div><div id="mdModes" hidden aria-label="Markdown 视图"><button type="button" data-md="edit" aria-pressed="true">编辑</button><button type="button" data-md="split" aria-pressed="false">分栏</button><button type="button" data-md="preview" aria-pressed="false">预览</button></div><button id="historyBtn" title="当前文件历史快照" class="icon"><i data-i="History"></i></button><button id="find" title="查找" class="icon"><i data-i="Search"></i></button></div>
+        <div id="recoveryBar" hidden role="status"><span id="recoveryMsg"></span><button type="button" id="recoveryHistory" class="subtle">查看历史</button><button type="button" id="recoveryDismiss" class="icon" title="关闭提示"><i data-i="X"></i></button></div>
         <div id="empty" hidden><i data-i="FilePlus2"></i><b>没有打开的标签</b><span>已关闭的文件仍保留在工作区</span><div><button id="showFiles" class="secondary">浏览文件</button><button id="reopen" class="subtle">重新打开</button></div></div>
         <div id="sourcePane"><div id="editor"></div><div id="mdPreview" hidden aria-label="Markdown 预览"></div></div>
         <div id="touchKeys"><button data-key="tab" title="补全或缩进">⇥</button><button data-key="complete" title="补全列表">ƒ</button><button data-key="deleteLines" title="删除选中行">⌫</button><button data-key="{">{</button><button data-key="}">}</button><button data-key=";">;</button><button data-key="#">#</button><button data-key="^">^</button><button data-key="=">=</button><button data-key="~">~</button><button data-key="&">&amp;</button><button data-key="|">|</button></div>
@@ -205,6 +206,34 @@
 <div id="veil" hidden><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="question">
   <h2 id="question"></h2><p id="explain"></p><div id="zipPreview" hidden></div><input hidden id="answer" maxlength="240" autocomplete="off">
   <div id="choices"></div>
+</div></div>
+<div id="historyVeil" hidden><div id="historyDialog" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+  <div class="histHead">
+    <div class="histTitleWrap"><h2 id="histTitle">文件历史</h2><span id="histMeta"></span></div>
+    <div class="histHeadBtns">
+      <button type="button" id="histSnapNow" class="subtle">立即快照</button>
+      <button type="button" id="histPrune" class="subtle" title="按时间和容量上限清理旧快照">清理旧快照</button>
+      <button type="button" id="histClearFile" class="subtle">清空本文件</button>
+      <button type="button" id="histClose" class="icon" title="关闭"><i data-i="X"></i></button>
+    </div>
+  </div>
+  <div class="histBody">
+    <div id="histList" role="listbox" aria-label="快照列表"></div>
+    <div class="histRight">
+      <div class="histPreviewBar">
+        <div class="histModeBtns">
+          <button type="button" data-hmode="content" aria-pressed="true">内容预览</button>
+          <button type="button" data-hmode="diff" aria-pressed="false">与当前差异</button>
+        </div>
+        <span id="histSelMeta"></span>
+      </div>
+      <div id="histPreview" aria-label="快照预览"></div>
+      <div class="histFoot">
+        <span class="histWarn">恢复前将自动备份当前内容，并使旧编译 HEX 失效。</span>
+        <button type="button" id="histRestore" class="primary" disabled>恢复此版本</button>
+      </div>
+    </div>
+  </div>
 </div></div>
 <script type="application/octet-stream" id="engine">@@ENGINE@@</script>
 <script type="application/octet-stream" id="notices">@@LICENSES@@</script>

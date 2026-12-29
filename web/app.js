@@ -73,6 +73,7 @@ import { startEditor } from './editor.js';
 import { parseDiagnostic } from './diagnostics.js';
 import { renderMarkdown } from './markdown.js';
 import { initSerial } from './serial.js';
+import { createHistory, diffLines, packAndWriteDraft, REASON_LABELS } from './history.js';
 import { CHIPS, BOOT_RATES, ISP_RATES, getChip, supportsKeyReset, resolveEntryMode } from '../entry/src/main/ets/isp/Stc.ts';
 import { parseHex } from '../entry/src/main/ets/isp/Hex.ts';
 initIcons();
@@ -108,11 +109,20 @@ let project = fresh(),
   probShowEn = true,
   probSel = -1;
 let autoSave,
+  autoSnapTimer,
   uart,
   parts = '',
   incoming = [],
   workerURL,
-  loadingNative = false;
+  loadingNative = false,
+  fileHistory = createHistory(),
+  histTargetKey = '',
+  histSelectedId = '',
+  histMode = 'content',
+  restoringSnapshot = false,
+  quotaWarned = false;
+const baselineCaptured = new Set(),
+  lastAutoSnap = new Map();
 let font = 16,
   palette = 'mint',
   installed = false,
@@ -206,6 +216,11 @@ const editor = startEditor(
   $('editor'),
   (name, s) => {
     if (!name || name !== active) return;
+    const prev = project.files[project.active];
+    if (!restoringSnapshot && !baselineCaptured.has(active) && typeof prev === 'string' && prev !== s) {
+      fileHistory.capture(active, prev, 'init');
+      baselineCaptured.add(active);
+    }
     project.files[project.active] = s;
     unsaved.add(active);
     syncDirtyMarks();
@@ -214,6 +229,7 @@ const editor = startEditor(
       mdTimer = setTimeout(syncMarkdownView, 80);
     }
     changed();
+    if (!restoringSnapshot) scheduleAutoSnapshot(active);
   },
   (l, c) => text('pos', '行 ' + l + '，列 ' + c),
   () => {
@@ -605,6 +621,158 @@ async function restoreRecent(id) {
     toastError(e);
   }
 }
+function captureAutoIfDue(key, minGapMs = 15000) {
+  const hit = locate(folders, key);
+  if (!hit) return;
+  const now = Date.now();
+  if (now - (lastAutoSnap.get(key) || 0) < minGapMs) return;
+  const res = fileHistory.capture(key, hit.folder.files[hit.file], 'auto', { ts: now });
+  if (res.saved) lastAutoSnap.set(key, now);
+}
+function scheduleAutoSnapshot(key) {
+  clearTimeout(autoSnapTimer);
+  autoSnapTimer = setTimeout(() => {
+    captureAutoIfDue(key, 15000);
+    schedule();
+  }, 15000);
+}
+function migrateFileTracking(from, to) {
+  fileHistory.rename(from, to);
+  if (baselineCaptured.has(from)) {
+    baselineCaptured.delete(from);
+    baselineCaptured.add(to);
+  }
+  if (lastAutoSnap.has(from)) {
+    lastAutoSnap.set(to, lastAutoSnap.get(from));
+    lastAutoSnap.delete(from);
+  }
+}
+function formatHistTime(ts) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function closeHistory() {
+  if ($('historyVeil')) $('historyVeil').hidden = true;
+  histTargetKey = '';
+  histSelectedId = '';
+}
+function renderHistoryPreview(entry, currentContent) {
+  const box = $('histPreview');
+  const meta = $('histSelMeta');
+  const restoreBtn = $('histRestore');
+  if (!box) return;
+  box.replaceChildren();
+  for (const b of document.querySelectorAll('.histModeBtns button[data-hmode]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.hmode === histMode));
+  }
+  if (!entry) {
+    if (meta) meta.textContent = '';
+    if (restoreBtn) restoreBtn.disabled = true;
+    box.append(el('div', 'histEmpty', '选择左侧快照可预览内容或查看与当前编辑版本的差异。'));
+    return;
+  }
+  const same = entry.content === currentContent;
+  const lines = entry.content.split('\n').length;
+  if (meta)
+    meta.textContent = `${REASON_LABELS[entry.reason] || entry.reason} · ${formatHistTime(entry.ts)} · ${lines} 行 · ${formatSize(entry.bytes)}${same ? '（与当前一致）' : ''}`;
+  if (restoreBtn) restoreBtn.disabled = isp || !!buildTask || same;
+  if (histMode === 'diff') {
+    const diff = diffLines(entry.content, currentContent);
+    if (same) {
+      box.append(el('div', 'histEmpty', '此快照与当前编辑内容完全一致。'));
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const row of diff) {
+      const cls = row.op === '+' ? 'diffRow add' : row.op === '-' ? 'diffRow del' : 'diffRow';
+      const line = el('div', cls);
+      line.append(el('span', 'diffMark', row.op), el('span', '', row.text));
+      frag.append(line);
+    }
+    box.append(frag);
+  } else {
+    box.append(el('pre', 'histCode', entry.content));
+  }
+}
+function renderHistoryModal() {
+  const hit = locate(folders, histTargetKey);
+  if (!hit) return closeHistory();
+  const currentContent = hit.folder.files[hit.file];
+  const items = fileHistory.list(histTargetKey);
+  const st = fileHistory.stats(histTargetKey);
+  text('histTitle', '文件历史 · ' + histTargetKey);
+  text(
+    'histMeta',
+    `本文件 ${items.length} 条 · 共 ${st.totalCount} 条 · 已用 ${formatSize(st.totalBytes)} / ${formatSize(st.maxBytes)}`,
+  );
+  const listEl = $('histList');
+  listEl.replaceChildren();
+  if (!items.length) {
+    histSelectedId = '';
+    listEl.append(
+      el('div', 'histEmpty', '该文件暂无历史快照。\n编辑、保存、编译时会自动记录，也可点「立即快照」手动保存。'),
+    );
+    renderHistoryPreview(null, currentContent);
+    return;
+  }
+  if (!items.some((x) => x.id === histSelectedId)) histSelectedId = items[0].id;
+  for (const item of items) {
+    const btn = el('button', 'histItem' + (item.id === histSelectedId ? ' selected' : ''));
+    btn.type = 'button';
+    btn.role = 'option';
+    btn.dataset.snapId = item.id;
+    btn.setAttribute('aria-selected', String(item.id === histSelectedId));
+    const top = el('div', 'histItemTop');
+    const rCls = 'histReason' + (item.reason === 'before-restore' || item.reason === 'crash-recovery' ? ' backup' : '');
+    top.append(el('span', rCls, REASON_LABELS[item.reason] || item.reason), el('span', 'histSize', formatSize(item.bytes)));
+    btn.append(top, el('div', 'histTime', formatHistTime(item.ts)));
+    btn.onclick = () => {
+      histSelectedId = item.id;
+      renderHistoryModal();
+    };
+    listEl.append(btn);
+  }
+  const selected = items.find((x) => x.id === histSelectedId) || items[0];
+  renderHistoryPreview(selected, currentContent);
+}
+function openHistory(targetFolder = project, targetFile = project.active) {
+  if (isp || buildTask) return toast('请等待当前操作完成后查看文件历史。');
+  if (!targetFolder || !targetFile || !Object.hasOwn(targetFolder.files, targetFile)) {
+    return toast('请先打开一个文件。');
+  }
+  histTargetKey = keyOf(targetFolder, targetFile);
+  histSelectedId = '';
+  $('historyVeil').hidden = false;
+  renderHistoryModal();
+}
+function restoreSelectedSnapshot() {
+  if (isp || buildTask || !histTargetKey || !histSelectedId) return;
+  const hit = locate(folders, histTargetKey);
+  if (!hit) return closeHistory();
+  const { folder, file } = hit;
+  const cur = folder.files[file];
+  const res = fileHistory.restore(histTargetKey, histSelectedId, cur);
+  if (!res) return toast('未找到该历史快照。');
+  folder.files[file] = res.content;
+  unsaved.add(histTargetKey);
+  baselineCaptured.add(histTargetKey);
+  restoringSnapshot = true;
+  try {
+    editor.setContent(histTargetKey, res.content);
+  } finally {
+    restoringSnapshot = false;
+  }
+  if (histTargetKey === active && isMarkdownFile(file) && mdMode !== 'edit') {
+    syncMarkdownView();
+  }
+  syncDirtyMarks();
+  changed();
+  closeHistory();
+  const note = res.backup?.saved ? '，恢复前内容已自动备份' : '';
+  log('已恢复文件历史  ' + histTargetKey + (res.backup?.saved ? '  ·  恢复前内容已自动备份' : ''), 'ok');
+  toast('已恢复历史版本' + note + '，旧 HEX 已失效。');
+}
 function toastError(e) {
   const msg = e?.message || String(e);
   toast(msg);
@@ -612,39 +780,47 @@ function toastError(e) {
 }
 function save(show = false) {
   clearTimeout(autoSave);
-  try {
-    const base = {
-      folders,
-      current: project.name,
-      activeKey: active,
-      tabs,
-      folded: [...folded],
-      unsaved: [...unsaved],
-      font,
-      palette,
-      layout: getLayout(),
-      isp: ispPrefs,
-      ispExt,
-      serialPrefs: uart ? uart.getPrefs() : undefined,
-      views: editor.snapshot(),
-    };
-    let rec = recentWorkspaces.slice(0, 6);
-    let content = JSON.stringify({ ...base, recent: rec });
-    while (content.length > 1100000 && rec.length) {
-      rec = rec.slice(0, -1);
-      content = JSON.stringify({ ...base, recent: rec });
+  const base = {
+    folders,
+    current: project.name,
+    activeKey: active,
+    tabs,
+    folded: [...folded],
+    unsaved: [...unsaved],
+    sessionClean: unsaved.size === 0 && !dirty,
+    font,
+    palette,
+    layout: getLayout(),
+    isp: ispPrefs,
+    ispExt,
+    serialPrefs: uart ? uart.getPrefs() : undefined,
+    views: editor.snapshot(),
+  };
+  const res = packAndWriteDraft(base, {
+    recent: recentWorkspaces.slice(0, 6),
+    history: fileHistory,
+    write: (content) => {
+      if (native) {
+        if (!post('draft', { body: content })) throw Error('保存失败，请立即备份工作区 ZIP。');
+      } else {
+        localStorage.setItem('doujiang.ide.v2', content);
+      }
+    },
+  });
+  if (res.ok) {
+    if (!native) saved();
+    if (res.trimmed) {
+      text('state', '存储紧张 · 已精简旧历史并保留当前草稿');
+      if (show || !quotaWarned) {
+        quotaWarned = true;
+        toast('本地存储配额紧张，已自动精简旧历史并保留当前工作区。');
+      }
+    } else if (show) {
+      toast(native ? '正在保存本地草稿' : '已保存到本地草稿');
     }
-    if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
-    if (native) {
-      if (!post('draft', { body: content })) throw Error('保存失败，请立即备份工作区 ZIP。');
-    } else {
-      localStorage.setItem('doujiang.ide.v2', content);
-      saved();
-    }
-    if (show) toast(native ? '正在保存本地草稿' : '已保存到本地草稿');
-  } catch (e) {
-    text('state', '请导出 ZIP 备份');
-    if (show || native) toast('本地存储不可用，请备份工作区 ZIP。');
+  } else {
+    text('state', '存储空间不足，请导出 ZIP 备份');
+    toast('本地存储配额不足，当前内容仍在编辑区，请立即导出 ZIP 备份。');
   }
 }
 function saved() {
@@ -660,7 +836,14 @@ function schedule() {
 function persist(show = false) {
   dirty = false;
   if (show) {
+    const toSnap = new Set(unsaved);
+    if (active) toSnap.add(active);
+    for (const k of toSnap) {
+      const hit = locate(folders, k);
+      if (hit) fileHistory.capture(k, hit.folder.files[hit.file], 'save');
+    }
     unsaved.clear();
+    if ($('recoveryBar')) $('recoveryBar').hidden = true;
     recordRecent();
     syncDirtyMarks();
   }
@@ -681,6 +864,7 @@ function recover(content) {
   if (started) return;
   started = true;
   let first = project.active;
+  let abnormalExit = false;
   if (content)
     try {
       const state = JSON.parse(content);
@@ -696,17 +880,27 @@ function recover(content) {
         (Array.isArray(state.unsaved) ? state.unsaved : []).filter((k) => locate(folders, k)),
       );
       recentWorkspaces = sanitizeRecent(state.recent);
+      fileHistory = createHistory(state.fileHistory || state.history);
+      if (state.sessionClean === false && unsaved.size > 0) {
+        abnormalExit = true;
+        for (const k of unsaved) {
+          const hit = locate(folders, k);
+          if (hit) fileHistory.capture(k, hit.folder.files[hit.file], 'crash-recovery');
+        }
+      }
       editor.restoreViews(state.views);
       restoreLayout(state.layout);
     } catch {
       ispPrefs = normalizeIspPrefs(null, project);
       ispExt = normalizeIspExt(null, null);
+      fileHistory = createHistory();
       toast('草稿无法读取，请导入备份。');
     }
   else {
     ispPrefs = normalizeIspPrefs(null, project);
     ispExt = normalizeIspExt(null, null);
     uart?.applyPrefs(null);
+    fileHistory = createHistory();
   }
   prefs();
   applyFolder(project);
@@ -714,7 +908,17 @@ function recover(content) {
   else drawFiles();
   log('SDCC 4.2.0  ·  MCS-51  ·  离线编译器就绪', 'ok');
   log(content ? '恢复工作区  ' + project.name : '已打开  ' + project.active + '    按 F7 编译');
-  text('state', content ? '已恢复草稿' : '本地工作区');
+  if (abnormalExit) {
+    const msg = '检测到上次异常退出，已自动恢复 ' + unsaved.size + ' 个未保存文件的草稿。';
+    if ($('recoveryBar') && $('recoveryMsg')) {
+      text('recoveryMsg', msg);
+      $('recoveryBar').hidden = false;
+    }
+    log(msg, 'warn');
+    text('state', '已从异常退出恢复草稿');
+  } else {
+    text('state', content ? '已恢复草稿' : '本地工作区');
+  }
 }
 function changed() {
   rev++;
@@ -812,6 +1016,7 @@ function selectFile(name, p = project, initial = false) {
   const key = keyOf(p, name);
   if (!tabs.includes(key)) tabs.push(key);
   if (key !== active) {
+    if (!initial && active && unsaved.has(active)) captureAutoIfDue(active, 0);
     p.active = name;
     applyFolder(p, name);
     active = key;
@@ -900,6 +1105,8 @@ function openFileMenu(folder, name, e) {
   if (isp || buildTask) return;
   showTreeMenu(
     [
+      { label: '文件历史', run: () => openHistory(folder, name) },
+      '-',
       { label: '重命名文件', run: () => newFile(name, folder) },
       { label: '移动文件', run: () => moveFile(name, folder) },
       { label: '复制文件', run: () => copyFile(name, folder) },
@@ -1095,6 +1302,7 @@ async function newFile(old, targetFolder = project, prefixDir = '') {
     if (active === from) active = to;
     if (p.active === old) p.active = name;
     editor.rename(from, to);
+    migrateFileTracking(from, to);
     if (p.encodings?.[old]) {
       p.encodings[name] = p.encodings[old];
       delete p.encodings[old];
@@ -1165,6 +1373,7 @@ async function moveFile(file, srcFolder = project) {
   }
   if (active === from) active = to;
   editor.rename(from, to);
+  migrateFileTracking(from, to);
   dstFolder.active = dstFile;
   applyFolder(dstFolder, dstFile);
   changed();
@@ -1226,7 +1435,11 @@ async function moveDir(folder = project, dirPath = '') {
       return toast('已存在同名工作区目录。');
     const oldPrefix = folder.name + '/',
       newPrefix = next + '/';
-    for (const f of Object.keys(folder.files)) editor.rename(oldPrefix + f, newPrefix + f);
+    for (const f of Object.keys(folder.files)) {
+      editor.rename(oldPrefix + f, newPrefix + f);
+      migrateFileTracking(oldPrefix + f, newPrefix + f);
+    }
+    fileHistory.renamePrefix(oldPrefix, newPrefix);
     tabs = tabs.map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k));
     unsaved = new Set([...unsaved].map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k)));
     folded = new Set([...folded].map((k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k)));
@@ -1286,6 +1499,7 @@ async function moveDir(folder = project, dirPath = '') {
     }
     if (active === from) active = to;
     editor.rename(from, to);
+    migrateFileTracking(from, to);
   }
   const fPrefix = folder.name + '/';
   folded = new Set(
@@ -1388,6 +1602,9 @@ async function deleteDir(folder = project, dirPath = '') {
     delete folder.files[f];
     unsaved.delete(k);
     editor.forget(k);
+    fileHistory.remove(k);
+    baselineCaptured.delete(k);
+    lastAutoSnap.delete(k);
     tabs = tabs.filter((t) => t !== k);
     if (active === k) active = '';
   }
@@ -1447,6 +1664,9 @@ async function deleteFile(name, targetFolder = project) {
   unsaved.delete(key);
   if (p.active === name) p.active = Object.keys(p.files)[0];
   editor.forget(key);
+  fileHistory.remove(key);
+  baselineCaptured.delete(key);
+  lastAutoSnap.delete(key);
   changed();
   if (tabs.includes(key)) closeTab(key);
   else drawFiles();
@@ -1475,7 +1695,13 @@ async function removeFolder(p) {
   tabs = tabs.filter((k) => !k.startsWith(prefix));
   unsaved = new Set([...unsaved].filter((k) => !k.startsWith(prefix)));
   folded = new Set([...folded].filter((k) => !k.startsWith(prefix)));
-  for (const n of Object.keys(p.files)) editor.forget(keyOf(p, n));
+  for (const n of Object.keys(p.files)) {
+    const fk = keyOf(p, n);
+    editor.forget(fk);
+    baselineCaptured.delete(fk);
+    lastAutoSnap.delete(fk);
+  }
+  fileHistory.removePrefix(prefix);
   if (!folders.length) folders.push(fresh());
   if (wasCurrent) {
     active = '';
@@ -1900,6 +2126,7 @@ function update() {
   $('build').disabled = isp || (!hasC && !buildTask);
   $('saveSource').disabled = !active;
   $('shareSource').disabled = !active;
+  if ($('historyBtn')) $('historyBtn').disabled = isp || !!buildTask || !active;
   $('find').disabled = $('search').disabled = !active || isp;
   $('flash').hidden = !native;
   $('entryStep').disabled = $('useClock').disabled = isp || !!buildTask;
@@ -1968,6 +2195,9 @@ function compile(thenFlash = false) {
   closeSides();
   panel(false);
   article.classList.remove('big');
+  if (active && Object.hasOwn(owner.files, owner.active)) {
+    fileHistory.capture(active, owner.files[owner.active], 'build');
+  }
   persist();
   firmware = null;
   paintFirmware();
@@ -2459,6 +2689,51 @@ on('undo', editor.undo);
 on('redo', editor.redo);
 on('search', editor.search);
 on('find', editor.search);
+on('historyBtn', () => openHistory(project, project.active));
+on('recoveryHistory', () => openHistory(project, project.active));
+on('recoveryDismiss', () => {
+  if ($('recoveryBar')) $('recoveryBar').hidden = true;
+});
+on('histClose', closeHistory);
+on('histRestore', restoreSelectedSnapshot);
+on('histSnapNow', () => {
+  const hit = locate(folders, histTargetKey);
+  if (!hit) return;
+  const res = fileHistory.capture(histTargetKey, hit.folder.files[hit.file], 'manual', { force: true });
+  if (res.saved) {
+    histSelectedId = res.entry.id;
+    schedule();
+    renderHistoryModal();
+    toast('已保存手动快照');
+  } else if (res.reason === 'too-large') {
+    toast('文件超过单次快照上限（128 KiB），请导出 ZIP 备份。');
+  } else {
+    toast('当前内容与最新快照一致');
+  }
+});
+on('histPrune', () => {
+  const res = fileHistory.prune();
+  schedule();
+  renderHistoryModal();
+  toast(res.removed ? `已清理 ${res.removed} 条旧快照` : '暂无可清理的过期或超限快照');
+});
+on('histClearFile', () => {
+  if (!histTargetKey) return;
+  fileHistory.clearFile(histTargetKey);
+  histSelectedId = '';
+  schedule();
+  renderHistoryModal();
+  toast('已清空该文件的历史快照');
+});
+$('historyVeil').onclick = (e) => {
+  if (e.target === $('historyVeil')) closeHistory();
+};
+for (const b of document.querySelectorAll('.histModeBtns button[data-hmode]')) {
+  b.onclick = () => {
+    histMode = b.dataset.hmode;
+    renderHistoryModal();
+  };
+}
 on('clear', () => {
   if (!$('serial').hidden) uart.clear();
   else if (!$('problems').hidden) {
@@ -2560,6 +2835,13 @@ for (const b of document.querySelectorAll('[data-key]')) {
 document.addEventListener(
   'keydown',
   (e) => {
+    if (!$('historyVeil').hidden) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeHistory();
+      }
+      return;
+    }
     if (!$('veil').hidden || e.isComposing || e.keyCode === 229 || e.repeat) return;
     const k = e.key.toLowerCase(),
       ctrl = e.ctrlKey || e.metaKey;

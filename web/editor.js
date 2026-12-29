@@ -684,6 +684,16 @@ export function startEditor(parent, changed, position, getProject, provider = nu
       savedViews.delete(from);
       diagByFile.delete(from);
     },
+    setContent(key, src) {
+      if (current === key) {
+        v.dispatch({
+          changes: { from: 0, to: v.state.doc.length, insert: src },
+          userEvent: 'input.restore',
+        });
+      } else {
+        states.delete(key);
+      }
+    },
     resize: () => v.requestMeasure(),
     undo: () => {
       undo(v);

@@ -209,6 +209,17 @@ with sync_playwright() as w, TemporaryDirectory() as tmp:
     assert p2.evaluate("window.sent.some(x => x.op === 'share' && x.name === 'main.c')")
     print("PASS simulated HarmonyOS external open protects unsaved draft & isolates project, share fallback toast")
 
+    p2.click('#openSide')
+    assert p2.evaluate("sent.some(x => x.op === 'open' && x.zipOnly === true)")
+    p2.evaluate("""data => {
+        djReceive('part',data);djReceive('file','示例.ZIP');djReceive('opened','open')
+    }""", base64.b64encode(md_zip.read_bytes()).decode())
+    p2.wait_for_selector('#zipPreview:not([hidden])')
+    p2.click('#choices .primary')
+    p2.wait_for_selector('.fileName[title="示例/main.c"]')
+    p2.click('.fileName[title="C51_Project/main.c"]')
+    assert "UNSAVED_LOCAL_EDIT" in editor(p2)
+    print("PASS native ZIP bridge, preview and draft isolation")
     p2.close()
     browser.close()
     assert not errors, errors

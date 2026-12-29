@@ -133,15 +133,19 @@ export async function readSharedUris(uris: string[]): Promise<Document[]> {
   return result;
 }
 
-export async function selectDocuments(ctx: common.UIAbilityContext): Promise<Document[]> {
+export async function selectDocuments(ctx: common.UIAbilityContext, zipOnly: boolean = false): Promise<Document[]> {
   const options = new picker.DocumentSelectOptions();
-  options.maxSelectNumber = 48;
+  options.maxSelectNumber = zipOnly ? 1 : 48;
+  options.fileSuffixFilters = zipOnly ? ['ZIP|.zip,.ZIP'] :
+    ['工程与文档|.zip,.ZIP,.c,.h,.md,.txt,.json,.asm,.uvproj,.hex,.ihx'];
   const paths = await new picker.DocumentViewPicker(ctx).select(options);
+  if (paths.length > options.maxSelectNumber) throw new Error('选择的文件过多，请分次导入。');
   const result: Document[] = [];
   let total = 0;
   for (const uri of paths) {
     const file = await fs.open(uri, fs.OpenMode.READ_ONLY);
     try {
+      if (zipOnly && !/\.zip$/i.test(file.name)) throw new Error('请从文件管理器选择本地 ZIP 压缩包。');
       if (!openExtRe.test(file.name)) throw new Error('请选择 C、H、MD、TXT、JSON、ASM、UVPROJ、ZIP 或 HEX 文件。');
       const size = (await fs.stat(file.fd)).size;
       total += size;

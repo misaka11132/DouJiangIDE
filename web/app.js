@@ -1836,16 +1836,16 @@ function exportHex() {
   if (!firmware) return toast('请先编译工程或载入 HEX。');
   write('main.hex', utf(firmware.hex));
 }
-function openFiles(hexOnly = false) {
+function openFiles(kind = '') {
   if (isp || reading || buildTask) return;
   closeSides();
   parts = '';
   incoming = [];
   if (native) {
-    reading = post('open');
+    reading = post('open', { zipOnly: kind === 'zip' });
     return;
   }
-  $('picker').accept = hexOnly ? '.hex,.ihx' : '.c,.h,.md,.txt,.json,.asm,.uvproj,.zip,.hex,.ihx';
+  $('picker').accept = kind === 'zip' ? '.zip' : kind === 'hex' ? '.hex,.ihx' : '.c,.h,.md,.txt,.json,.asm,.uvproj,.zip,.hex,.ihx';
   $('picker').value = '';
   $('picker').click();
 }
@@ -2704,8 +2704,8 @@ on('burn', () => program(true));
 on('detect', () => program(false));
 on('cancel', () => post('cancel'));
 on('open', () => openFiles());
-on('openSide', () => openFiles());
-on('pickHex', () => openFiles(true));
+on('openSide', () => openFiles('zip'));
+on('pickHex', () => openFiles('hex'));
 on('save', () => persist(true));
 on('exportHex', exportHex);
 on('saveSource', exportSource);

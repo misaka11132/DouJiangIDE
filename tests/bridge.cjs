@@ -40,6 +40,7 @@ let shareMode = 'ok';
 let savedCalls = 0;
 const shareCalls = [];
 const mockFiles = new Map();
+let chosen = [], pickerOptions;
 const fileIo = {
   OpenMode: { CREATE: 1, WRITE_ONLY: 2, TRUNC: 4, READ_ONLY: 0 },
   openSync: (fd) => ({ fd }),
@@ -84,7 +85,9 @@ const documents = load('isp/Documents.ets', {
     fileUri: { getUriFromPath: (p) => 'file://share' + p },
     picker: {
       DocumentSaveOptions: class {},
+      DocumentSelectOptions: class {},
       DocumentViewPicker: class {
+        async select(opts) { pickerOptions = opts; return chosen; }
         async save() {
           return ['file://saved/out'];
         }
@@ -292,6 +295,31 @@ async function until(ok) {
   assert.equal(events.at(-1)[0], 'shared');
   assert.equal(events.at(-1)[1], 'saved');
   assert.equal(savedCalls, 1);
+  const { zipSync } = require('../web/node_modules/fflate');
+  const zip = zipSync({ 'main.c': Buffer.from('void main(void){}') });
+  chosen = ['file://docs/archive'];
+  const archive = { name: '示例.ZIP', data: zip, closed: 0 };
+  mockFiles.set(chosen[0], archive);
+  for (const zipOnly of [true, false]) {
+    events.length = 0;
+    await call('open', { zipOnly });
+    assert.equal(pickerOptions.maxSelectNumber, zipOnly ? 1 : 48);
+    assert.match(pickerOptions.fileSuffixFilters[0], /\.zip/);
+    assert.equal(events.find(e => e[0] === 'part')[1], Buffer.from(zip).toString('base64'));
+    assert.equal(events.find(e => e[0] === 'file')[1], archive.name);
+    assert.equal(events.at(-1)[0], 'opened');
+  }
+  archive.data = Buffer.alloc(2097153);
+  await call('open', { zipOnly: true });
+  assert.match(events.at(-1)[1], /2 MiB/);
+  archive.name = 'wrong.c';
+  await call('open', { zipOnly: true });
+  assert.match(events.at(-1)[1], /ZIP/);
+  assert.equal(archive.closed, 4);
+  chosen = [];
+  await call('open', { zipOnly: true });
+  assert.equal(events.at(-1)[0], 'opened');
+  console.log('PASS ZIP picker filters, original bytes, size/type limits and cancellation');
   // Queue incoming external URIs (bad scheme rejected, deduped, delivered as opened('external') after draft)
   mockFiles.set('file://ext/demo.md', { name: 'demo.md', data: Buffer.from('# external'), closed: 0 });
   documents.queueIncomingUris(['/etc/passwd', 'file://ext/demo.md', 'file://ext/demo.md']);

@@ -1988,7 +1988,6 @@ footer svg {
   font-size: 13px;
 }
 #shade,
-#openSide,
 #find {
   display: none;
 }
@@ -2032,8 +2031,7 @@ body.rightOff #inspector {
     z-index: 5;
     box-shadow: 4px 0 15px #18203110;
   }
-  body.treeOpen #tree,
-  #openSide {
+  body.treeOpen #tree {
     display: flex;
   }
   body.treeOpen #shade {
@@ -2573,7 +2571,7 @@ header button[aria-expanded='true']:not(.icon) {
   background: var(--pale);
 }
 #fileActions {
-  display: none;
+  padding: 4px 0;
 }
 #config {
   padding: 6px 3px 8px;

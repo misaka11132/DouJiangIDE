@@ -20,6 +20,7 @@ import { parseHex, HexImage } from '../isp/Hex';
 
 class Request {
   op: string = '';
+  zipOnly: boolean = false;
   name: string = '';
   body: string = '';
   chip: number = 0;
@@ -245,7 +246,7 @@ struct Index {
         try {
           if (op === 'open' || op === 'folder') {
             const files = op === 'folder' ? await selectFolder(this.contextOfPage()) :
-              await selectDocuments(this.contextOfPage());
+              await selectDocuments(this.contextOfPage(), req.zipOnly === true);
             for (const doc of files) {
               for (let i = 0; i < doc.body.length; i += 48000) {
                 this.emit('part', doc.body.slice(i, i + 48000));

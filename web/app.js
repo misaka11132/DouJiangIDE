@@ -131,6 +131,7 @@ function save(show = false) {
       palette,
       layout: getLayout(),
       isp: ispPrefs,
+      views: editor.snapshot(),
     });
     if (content.length > 1300000) throw Error('草稿过大，请导出工作区 ZIP。');
     if (native) {
@@ -183,6 +184,7 @@ function recover(content) {
       font = Math.min(24, Math.max(12, +state.font || 16));
       palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
       ispPrefs = normalizeIspPrefs(state.isp, project);
+      editor.restoreViews(state.views);
       restoreLayout(state.layout);
     } catch {
       ispPrefs = normalizeIspPrefs(null, project);
@@ -1075,7 +1077,7 @@ for (const b of document.querySelectorAll('[data-key]')) {
 document.addEventListener(
   'keydown',
   (e) => {
-    if (!$('veil').hidden || e.isComposing || e.repeat) return;
+    if (!$('veil').hidden || e.isComposing || e.keyCode === 229 || e.repeat) return;
     const k = e.key.toLowerCase(),
       ctrl = e.ctrlKey || e.metaKey;
     if (k === 'f11' && !isp) {
@@ -1100,6 +1102,9 @@ document.addEventListener(
     } else if (ctrl && k === 'f' && active && !isp) {
       e.preventDefault();
       editor.search();
+    } else if (ctrl && k === 'h' && active && !isp) {
+      e.preventDefault();
+      editor.search(true);
     } else if (k === 'escape') {
       if (!document.querySelector('.cm-tooltip-autocomplete,.cm-search')) setFocus(false);
       closeSides();

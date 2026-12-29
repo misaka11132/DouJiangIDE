@@ -626,11 +626,14 @@ article,
 }
 .cm-content {
   padding: 13px 0 30px !important;
-  caret-color: var(--teal) !important;
+  caret-color: var(--teal);
   tab-size: 4;
+  -webkit-touch-callout: default;
 }
 .cm-editor .cm-line {
   padding: 0 14px;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .cm-editor .cm-gutters {
   border-right: 1px solid transparent;
@@ -1891,7 +1894,14 @@ article.big #bottom {
 .cm-editor .cm-focused .cm-selectionBackground,
 .cm-editor.cm-focused .cm-selectionBackground,
 .cm-editor .cm-selectionBackground {
+  background: #25b49744;
   background: color-mix(in srgb, var(--bright) 30%, var(--base));
+}
+.editorMenu {
+  width: 184px;
+}
+.editorMenu button {
+  height: 34px;
 }
 .cm-editor .cm-snippetField {
   background-color: #26a5bd33;

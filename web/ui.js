@@ -26,6 +26,8 @@ import {
   Sun,
   Trash2,
   ChevronDown,
+  ChevronUp,
+  AlertTriangle,
   Cable,
   Download,
   FileBox,
@@ -72,6 +74,8 @@ const icons = {
   Sun,
   Trash2,
   ChevronDown,
+  ChevronUp,
+  AlertTriangle,
   Cable,
   Download,
   FileBox,
@@ -169,10 +173,20 @@ document.addEventListener('keydown', (e) => {
   }
 });
 export const clock = () => new Date().toTimeString().slice(0, 8);
-export function log(message, kind = '', jump) {
+export function log(message, kind = '', jump, extra = null) {
   const box = $('output'),
     row = el('div', kind);
-  row.append(el('time', '', clock()), el('span', '', message));
+  const body = el('div', 'logBody');
+  body.append(el('span', 'logRaw', message));
+  if (extra && (extra.zh || extra.hint)) {
+    const zh = el('div', 'diagZh');
+    const parts = [];
+    if (extra.zh) parts.push('中文：' + extra.zh);
+    if (extra.hint) parts.push('建议：' + extra.hint);
+    zh.textContent = parts.join('　');
+    body.append(zh);
+  }
+  row.append(el('time', '', clock()), body);
   if (jump) {
     row.classList.add('tap');
     row.tabIndex = 0;
@@ -188,15 +202,18 @@ export function log(message, kind = '', jump) {
   if (!selecting(box)) box.scrollTop = box.scrollHeight;
 }
 const article = document.querySelector('article');
-export function panel(serial = false) {
+export function panel(mode = false) {
+  const tab = mode === true || mode === 'serial' ? 'serial' : mode === 'problems' ? 'problems' : 'output';
   setFocus(false);
   article.classList.remove('small');
-  $('output').hidden = serial;
-  $('serial').hidden = !serial;
-  $('outputTab').classList.toggle('chosen', !serial);
-  $('serialTab').classList.toggle('chosen', serial);
-  article.classList.toggle('serialOn', serial);
-  if (serial && window.innerWidth < 621) article.classList.add('big');
+  $('output').hidden = tab !== 'output';
+  $('problems').hidden = tab !== 'problems';
+  $('serial').hidden = tab !== 'serial';
+  $('outputTab').classList.toggle('chosen', tab === 'output');
+  $('problemsTab').classList.toggle('chosen', tab === 'problems');
+  $('serialTab').classList.toggle('chosen', tab === 'serial');
+  article.classList.toggle('serialOn', tab === 'serial');
+  if (tab === 'serial' && window.innerWidth < 621) article.classList.add('big');
 }
 // Sidebars dock only when there is room. Drawer state is temporary, the user's
 // preferred widths and docked visibility survive rotation and process restarts.
@@ -282,10 +299,14 @@ export function initPanels(save) {
     }
   };
   on('outputTab', () => {
-    panel(false);
+    panel('output');
     article.classList.remove('big');
   });
-  on('serialTab', () => panel(true));
+  on('problemsTab', () => {
+    panel('problems');
+    article.classList.remove('big');
+  });
+  on('serialTab', () => panel('serial'));
   on('expand', () => {
     article.classList.remove('small');
     article.classList.toggle('big');
@@ -464,7 +485,8 @@ export function selecting(box) {
   return s && !s.isCollapsed && box.contains(s.anchorNode) && box.contains(s.focusNode);
 }
 export function initLogs(serial) {
-  const current = () => ($('output').hidden ? $('serialLog') : $('output'));
+  const current = () =>
+    !$('serial').hidden ? $('serialLog') : !$('problems').hidden ? $('probList') : $('output');
   function all(box) {
     const range = document.createRange();
     range.selectNodeContents(box);

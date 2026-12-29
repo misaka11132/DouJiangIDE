@@ -1239,7 +1239,8 @@ article.small #bottom {
   height: 40px;
 }
 article.small #serial,
-article.small #output {
+article.small #output,
+article.small #problems {
   display: none;
 }
 article.small #min,
@@ -1304,6 +1305,305 @@ article.big #expand {
   cursor: text;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.console .logBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+.console .diagZh {
+  font: 12px/1.5 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  color: var(--muted);
+  text-decoration: none !important;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+.console .err .diagZh {
+  border-left-color: var(--red);
+}
+.console .warn .diagZh {
+  border-left-color: var(--orange);
+}
+.probBadge {
+  font: 600 10.5px/1 var(--mono);
+  min-width: 17px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--hover);
+  color: var(--muted);
+}
+.probBadge.hasErr {
+  background: var(--red);
+  color: #fff;
+}
+.probBadge.hasWarn {
+  background: var(--orange);
+  color: #fff;
+}
+#problems {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--base);
+}
+.probBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--chrome);
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.probBar .probFilter {
+  height: 25px;
+  padding: 0 7px;
+  font-size: 11.5px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  gap: 4px;
+}
+.probBar .probFilter b {
+  font: 600 11px var(--mono);
+}
+.probBar .probFilter.active {
+  background: var(--pale);
+  color: var(--teal);
+  border-color: var(--border);
+}
+.probBar .probFilter.err.active {
+  color: var(--red);
+}
+.probBar .probFilter.warn.active {
+  color: var(--orange);
+}
+.probToggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 0 4px;
+}
+.probToggle input {
+  height: 14px;
+  width: 14px;
+  margin: 0;
+}
+.probBar .icon {
+  width: 26px;
+  height: 25px;
+}
+.probBar .icon svg {
+  width: 14px;
+  height: 14px;
+}
+#probList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.probEmpty {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 14px 10px;
+}
+.probRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 7px;
+  background: var(--base);
+  cursor: pointer;
+}
+.probRow.err {
+  border-left-color: var(--red);
+}
+.probRow.warn {
+  border-left-color: var(--orange);
+}
+.probRow:hover,
+.probRow.selected {
+  background: var(--hover);
+}
+.probRow.selected {
+  outline: 1.5px solid var(--bright);
+  outline-offset: -1px;
+}
+.probHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.probSev {
+  font: 700 11px/1 var(--mono);
+  padding: 2px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.probRow.err .probSev {
+  background: color-mix(in srgb, var(--red) 15%, var(--base));
+  color: var(--red);
+}
+.probRow.warn .probSev {
+  background: color-mix(in srgb, var(--orange) 15%, var(--base));
+  color: var(--orange);
+}
+.probSrc {
+  font-size: 10.5px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  flex-shrink: 0;
+}
+.probMsg {
+  font-size: 12.5px;
+  color: var(--fg);
+  font-weight: 500;
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.probLoc {
+  font: 11px var(--mono);
+  color: var(--teal);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.probHint {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.probRaw {
+  font: 11px/1.45 var(--mono);
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.probActions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.probFixBtn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 5px;
+  background: var(--pale);
+  color: var(--teal);
+  border: 1px solid var(--bright);
+  font-weight: 600;
+}
+/* Editor inline diagnostic squiggles, gutter markers, and tooltip */
+.cm-editor .dj-diag-err {
+  text-decoration: underline wavy var(--red);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+.cm-editor .dj-diag-warn {
+  text-decoration: underline wavy var(--orange);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+.cm-editor .dj-diag-gutter {
+  width: 14px;
+}
+.cm-editor .dj-diag-gutter .cm-gutterElement {
+  padding: 0 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dj-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-block;
+}
+.dj-dot.err {
+  background: var(--red);
+}
+.dj-dot.warn {
+  background: var(--orange);
+}
+.diagTip {
+  position: fixed;
+  z-index: 14;
+  width: min(360px, calc(100vw - 16px));
+  max-height: min(44vh, 260px);
+  overflow: auto;
+  background: var(--base);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 30px #0b1c2c33;
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.diagTipItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.diagTipItem + .diagTipItem {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.diagTipHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.diagTipHead.err {
+  color: var(--red);
+}
+.diagTipHead.warn {
+  color: var(--orange);
+}
+.diagTipHint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.diagTipRaw {
+  font: 11px/1.4 var(--mono);
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.diagTip button.probFixBtn {
+  align-self: flex-start;
+  margin-top: 2px;
 }
 #serial {
   flex: 1;
@@ -2703,7 +3003,12 @@ article.big #bottom {
     padding-inline: 7px;
   }
   .panelTabs .icon {
-    width: 26px;
+    width: 24px;
+  }
+  .panelTab {
+    padding-inline: 5px;
+    font-size: 11.5px;
+    gap: 3px;
   }
 }
 @container workspace (max-width: 292px) {
@@ -2717,11 +3022,18 @@ article.big #bottom {
     width: 25px;
   }
   .panelTabs .icon {
-    width: 24px;
+    width: 22px;
   }
   .panelTab {
     padding-inline: 3px;
-    font-size: 11px;
+    font-size: 10.5px;
+    gap: 2px;
+  }
+  .probBadge {
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    font-size: 9.5px;
   }
 }
 @media (max-height: 350px) {

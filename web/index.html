@@ -88,8 +88,9 @@
       <section id="bottom">
         <div id="grip" tabindex="0" role="separator" aria-orientation="horizontal" aria-label="输出面板高度"></div>
         <div class="panelTabs">
-          <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i>构建输出</button>
-          <button id="serialTab" class="panelTab"><i data-i="Cable"></i>串口助手<span class="dot" hidden id="serialDot"></span></button>
+          <button id="outputTab" class="panelTab chosen"><i data-i="SquareTerminal"></i><span>构建输出</span></button>
+          <button id="problemsTab" class="panelTab"><i data-i="AlertTriangle"></i><span>问题</span><span id="probBadge" class="probBadge" hidden>0</span></button>
+          <button id="serialTab" class="panelTab"><i data-i="Cable"></i><span>串口助手</span><span class="dot" hidden id="serialDot"></span></button>
           <div class="grow"></div>
           <button class="icon" title="复制选区，未选择时复制全部" id="copyLog"><i data-i="Copy"></i></button>
           <button class="icon" title="删除选中的记录  Delete" id="deleteLog"><i data-i="Trash2"></i></button>
@@ -98,6 +99,20 @@
           <button class="icon" title="折叠或展开面板" id="min"><i data-i="ChevronDown"></i></button>
         </div>
         <div id="output" class="console" tabindex="0" aria-label="构建输出" aria-live="polite"></div>
+        <div id="problems" hidden aria-label="问题列表">
+          <div class="probBar">
+            <button type="button" class="probFilter active" data-filter="all">全部 <b id="probCountAll">0</b></button>
+            <button type="button" class="probFilter err" data-filter="error">错误 <b id="probCountErr">0</b></button>
+            <button type="button" class="probFilter warn" data-filter="warning">警告 <b id="probCountWarn">0</b></button>
+            <label class="probToggle"><input id="probCurOnly" type="checkbox">当前文件</label>
+            <label class="probToggle"><input id="probEn" type="checkbox" checked>英文</label>
+            <div class="grow"></div>
+            <button type="button" id="probPrev" class="icon" title="上一条问题"><i data-i="ChevronUp"></i></button>
+            <button type="button" id="probNext" class="icon" title="下一条问题"><i data-i="ChevronDown"></i></button>
+            <button type="button" id="probCopy" class="icon" title="复制筛选后的问题"><i data-i="Copy"></i></button>
+          </div>
+          <div id="probList" role="list"></div>
+        </div>
         <div id="serial" hidden>
           <div class="serialBar">
             <select id="baud" title="串口波特率"></select>

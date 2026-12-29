@@ -70,6 +70,7 @@ import {
   drawSearchResults,
 } from './workspace.js';
 import { startEditor } from './editor.js';
+import { parseDiagnostic } from './diagnostics.js';
 import { renderMarkdown } from './markdown.js';
 import { initSerial } from './serial.js';
 import { CHIPS, BOOT_RATES, ISP_RATES, getChip } from '../entry/src/main/ets/isp/Stc.ts';
@@ -95,7 +96,17 @@ let project = fresh(),
   buildSeq = 0,
   buildTask = null,
   firmware = null,
-  isp = false;
+  isp = false,
+  lintWorker = null,
+  lintURL = null,
+  lintTimer = null,
+  lintSeq = 0,
+  lintDiags = [],
+  buildDiags = [],
+  probFilter = 'all',
+  probCurOnly = false,
+  probShowEn = true,
+  probSel = -1;
 let autoSave,
   uart,
   parts = '',
@@ -161,7 +172,213 @@ const editor = startEditor(
     const rel = prefix && project.active.startsWith(prefix) ? project.active.slice(prefix.length) : project.active;
     return { name: activeScopeKey(), files, active: Object.hasOwn(files, rel) ? rel : '' };
   },
+  null,
+  (d) => applyDiagFix(d),
 );
+function allProblems() {
+  const seen = new Set();
+  const merged = [];
+  for (const d of [...buildDiags, ...lintDiags]) {
+    if (!d || (d.severity !== 'error' && d.severity !== 'warning')) continue;
+    const key = `${d.source}|${d.fullFile}|${d.line}|${d.col}|${d.code}|${d.zh}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(d);
+  }
+  const rank = { error: 0, warning: 1 };
+  merged.sort(
+    (a, b) =>
+      (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2) ||
+      (a.fullFile || '').localeCompare(b.fullFile || '') ||
+      (a.line || 0) - (b.line || 0) ||
+      (a.col || 0) - (b.col || 0),
+  );
+  return merged;
+}
+function filteredProblems() {
+  const all = allProblems();
+  const rel = activeScope && project.active.startsWith(activeScope + '/')
+    ? project.active.slice(activeScope.length + 1)
+    : project.active;
+  return all.filter((d) => {
+    if (probFilter === 'error' && d.severity !== 'error') return false;
+    if (probFilter === 'warning' && d.severity !== 'warning') return false;
+    if (probCurOnly && d.file && d.file !== rel && d.fullFile !== project.active) return false;
+    return true;
+  });
+}
+function syncEditorDiags() {
+  const all = allProblems();
+  const byFull = new Map();
+  for (const d of all) {
+    if (!d.fullFile || !d.line) continue;
+    const k = keyOf(project, d.fullFile);
+    if (!byFull.has(k)) byFull.set(k, []);
+    byFull.get(k).push(d);
+  }
+  editor.clearDiagnostics();
+  for (const [k, list] of byFull) editor.setDiagnostics(k, list);
+  if (active && !byFull.has(active)) editor.setDiagnostics(active, []);
+}
+function jumpToDiag(d) {
+  if (!d || isp) return;
+  if (d.fullFile && Object.hasOwn(project.files, d.fullFile)) {
+    selectFile(d.fullFile, project);
+    if (d.line > 0) editor.jump(d.line, d.col || 1);
+  } else if (d.file && Object.hasOwn(project.files, d.file)) {
+    selectFile(d.file, project);
+    if (d.line > 0) editor.jump(d.line, d.col || 1);
+  }
+}
+function applyDiagFix(d) {
+  if (!d?.fix || isp) return;
+  const target = d.fullFile && Object.hasOwn(project.files, d.fullFile) ? d.fullFile : d.file;
+  if (target && Object.hasOwn(project.files, target)) {
+    if (project.active !== target) selectFile(target, project);
+  }
+  const ok = editor.applyFix(d.fix);
+  if (ok) toast('已修复：' + d.fix.label + '（可按 Ctrl+Z 撤销）');
+  else toast('该位置内容已变化或已修复，未作改动。');
+}
+function renderProblems() {
+  const all = allProblems();
+  const errCount = all.filter((d) => d.severity === 'error').length;
+  const warnCount = all.filter((d) => d.severity === 'warning').length;
+  const total = all.length;
+  const badge = $('probBadge');
+  if (badge) {
+    badge.textContent = total > 99 ? '99+' : String(total);
+    badge.hidden = total === 0;
+    badge.classList.toggle('hasErr', errCount > 0);
+    badge.classList.toggle('hasWarn', errCount === 0 && warnCount > 0);
+  }
+  if ($('probCountAll')) text('probCountAll', String(total));
+  if ($('probCountErr')) text('probCountErr', String(errCount));
+  if ($('probCountWarn')) text('probCountWarn', String(warnCount));
+  for (const b of document.querySelectorAll('.probFilter')) {
+    b.classList.toggle('active', b.dataset.filter === probFilter);
+  }
+  const listEl = $('probList');
+  if (!listEl) return;
+  const items = filteredProblems();
+  if (probSel >= items.length) probSel = items.length - 1;
+  listEl.replaceChildren();
+  if (!items.length) {
+    listEl.append(
+      el(
+        'div',
+        'probEmpty',
+        total ? '当前筛选条件下没有问题。' : '未发现编译或静态检查问题。',
+      ),
+    );
+    return;
+  }
+  items.forEach((d, idx) => {
+    const row = el('div', 'probRow ' + (d.severity === 'error' ? 'err' : 'warn') + (idx === probSel ? ' selected' : ''));
+    row.setAttribute('role', 'listitem');
+    row.tabIndex = 0;
+    const head = el('div', 'probHead');
+    head.append(
+      el('span', 'probSev', d.severity === 'error' ? '错误' : '警告'),
+      el('span', 'probSrc', d.source === 'build' ? '编译' : '检查'),
+      el('span', 'probMsg', d.zh || d.en || d.raw),
+    );
+    if (d.file) {
+      const loc = d.file + (d.asmLine ? ` (asm:${d.asmLine})` : d.line ? `:${d.line}${d.col ? ':' + d.col : ''}` : '');
+      head.append(el('span', 'probLoc', loc));
+    }
+    row.append(head);
+    if (d.hint) row.append(el('div', 'probHint', '建议：' + d.hint));
+    if (probShowEn && (d.en || d.raw) && (d.en || d.raw) !== d.zh) {
+      row.append(el('div', 'probRaw', d.raw || d.en));
+    }
+    if (d.fix) {
+      const acts = el('div', 'probActions');
+      const btn = el('button', 'probFixBtn', '修复：' + d.fix.label);
+      btn.type = 'button';
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        applyDiagFix(d);
+      };
+      acts.append(btn);
+      row.append(acts);
+    }
+    const open = () => {
+      probSel = idx;
+      for (const n of listEl.querySelectorAll('.probRow')) n.classList.remove('selected');
+      row.classList.add('selected');
+      jumpToDiag(d);
+    };
+    row.onclick = () => {
+      if (getSelection().isCollapsed) open();
+    };
+    row.onkeydown = (e) => {
+      if (e.key === 'Enter') open();
+    };
+    listEl.append(row);
+  });
+}
+function clearScopeDiags() {
+  clearTimeout(lintTimer);
+  lintSeq++;
+  lintDiags = [];
+  buildDiags = [];
+  probSel = -1;
+  editor.clearDiagnostics();
+  renderProblems();
+}
+function scheduleLint(delay = 260) {
+  clearTimeout(lintTimer);
+  const seq = ++lintSeq;
+  if (!active || !isSourceFile(project.active)) {
+    lintDiags = [];
+    syncEditorDiags();
+    renderProblems();
+    return;
+  }
+  const owner = project,
+    ownerScope = activeScope,
+    scopeKey = activeScopeKey(),
+    revision = rev,
+    cfg = activeConfig();
+  const rel = ownerScope && owner.active.startsWith(ownerScope + '/')
+    ? owner.active.slice(ownerScope.length + 1)
+    : owner.active;
+  const files = compileFiles(scopeFiles(owner, ownerScope));
+  if (!Object.hasOwn(files, rel)) return;
+  lintTimer = setTimeout(() => {
+    if (seq !== lintSeq || scopeKey !== activeScopeKey() || revision !== rev) return;
+    if (typeof __LINT_WORKER__ !== 'string' || typeof Worker !== 'function') return;
+    try {
+      if (!lintWorker) {
+        if (!lintURL)
+          lintURL = URL.createObjectURL(new Blob([__LINT_WORKER__], { type: 'text/javascript' }));
+        lintWorker = new Worker(lintURL);
+        lintWorker.onmessage = ({ data }) => {
+          if (!data || data.seq !== lintSeq || data.scopeKey !== activeScopeKey() || data.rev !== rev) return;
+          lintDiags = Array.isArray(data.items) ? data.items : [];
+          syncEditorDiags();
+          renderProblems();
+        };
+        lintWorker.onerror = () => {
+          lintWorker?.terminate();
+          lintWorker = null;
+        };
+      }
+      lintWorker.postMessage({
+        seq,
+        scopeKey,
+        rev: revision,
+        files,
+        activeFile: rel,
+        scope: ownerScope,
+        compat: cfg.compat,
+      });
+    } catch {
+      /* Static check failure must never affect editing or official compile. */
+    }
+  }, delay);
+}
 function syncDirtyMarks() {
   for (const tab of $('tabs').querySelectorAll('.tab[data-key]')) {
     const k = tab.dataset.key;
@@ -442,6 +659,9 @@ function recover(content) {
 }
 function changed() {
   rev++;
+  if (buildDiags.length) {
+    buildDiags = [];
+  }
   if (firmware) {
     firmware = null;
     paintFirmware();
@@ -449,6 +669,7 @@ function changed() {
   }
   schedule();
   update();
+  if (started) scheduleLint();
 }
 function stopCompile() {
   if (!buildTask) return;
@@ -486,6 +707,7 @@ function applyFolder(p, filePath = p.active) {
   scopeMode = resolved.mode;
   if (scopeChanged) {
     stopCompile();
+    clearScopeDiags();
     firmware = null;
     rev++;
     $('output').replaceChildren();
@@ -549,6 +771,7 @@ function selectFile(name, p = project, initial = false) {
     schedule();
   }
   drawFiles();
+  scheduleLint(120);
 }
 function hideTreeMenu() {
   $('treeMenu').hidden = true;
@@ -1598,20 +1821,24 @@ function update() {
   $('detect').hidden = !native || (installed && !!project.soft);
   uart?.update();
 }
-function diag(s, owner = project, ownerScope = activeScope) {
-  const m = s.match(/^(?:\/src\/)?([^:\r\n]+\.[ch]):(\d+)[: ,]/i);
-  const mod = !m && s.match(/\bmodule\s+['"]([^'"]+\.[ch])['"]/i);
-  const rel = m ? m[1] : mod ? mod[1] : '';
-  const full = rel ? (ownerScope ? ownerScope + '/' + rel : rel) : '';
+function diag(s, owner = project, ownerScope = activeScope, record = false) {
+  const parsed = parseDiagnostic(s, ownerScope);
+  if (!parsed) return;
+  const full = parsed.fullFile;
   const jump =
-    rel && Object.prototype.hasOwnProperty.call(owner.files, full)
+    parsed.file && Object.prototype.hasOwnProperty.call(owner.files, full)
       ? () => {
           if (isp || !folders.includes(owner) || !Object.hasOwn(owner.files, full)) return;
           selectFile(full, owner);
-          if (m) editor.jump(+m[2]);
+          if (parsed.line > 0) editor.jump(parsed.line, parsed.col || 1);
         }
       : null;
-  if (s.trim()) log(s, /error|undefined global|multiple definition|失败/i.test(s) ? 'err' : 'warn', jump);
+  const kind = parsed.severity === 'error' ? 'err' : 'warn';
+  const showZh = parsed.en && parsed.zh && parsed.zh !== parsed.raw && parsed.code !== 'APP_ZH';
+  log(s, kind, jump, showZh ? { zh: parsed.zh, hint: parsed.hint } : null);
+  if (record && (parsed.severity === 'error' || parsed.severity === 'warning')) {
+    buildDiags.push(parsed);
+  }
 }
 function compile(thenFlash = false) {
   if (isp || reading) return;
@@ -1645,6 +1872,9 @@ function compile(thenFlash = false) {
   const seq = ++buildSeq,
     revision = rev,
     now = performance.now();
+  buildDiags = [];
+  syncEditorDiags();
+  renderProblems();
   $('output').replaceChildren();
   log('开始构建  ' + scopeKey + '  ·  ' + chip().name + '  ·  ' + (cfg.compat ? 'C51' : 'SDCC'));
   try {
@@ -1667,17 +1897,22 @@ function compile(thenFlash = false) {
         return;
       }
       stopCompile();
-      data.log?.forEach((line) => diag(line, owner, ownerScope));
-      if (revision !== rev || scopeKey !== activeScopeKey()) {
+      const isCurrent = revision === rev && scopeKey === activeScopeKey();
+      data.log?.forEach((line) => diag(line, owner, ownerScope, isCurrent));
+      if (!isCurrent) {
         log('编译期间源码或编译项目已变化，结果已丢弃。请重新编译。', 'warn');
         text('state', '待重新编译');
         return;
       }
       if (!data.ok) {
-        diag(data.message, owner, ownerScope);
+        diag(data.message, owner, ownerScope, true);
+        syncEditorDiags();
+        renderProblems();
         text('state', '构建失败');
         return;
       }
+      syncEditorDiags();
+      renderProblems();
       try {
         setFirmware('main.hex', data.hex, false, scopeKey);
         const im = firmware.image;
@@ -2031,8 +2266,72 @@ on('redo', editor.redo);
 on('search', editor.search);
 on('find', editor.search);
 on('clear', () => {
-  if ($('output').hidden) uart.clear();
-  else $('output').replaceChildren();
+  if (!$('serial').hidden) uart.clear();
+  else if (!$('problems').hidden) {
+    buildDiags = [];
+    lintDiags = [];
+    probSel = -1;
+    editor.clearDiagnostics();
+    renderProblems();
+  } else $('output').replaceChildren();
+});
+for (const b of document.querySelectorAll('.probFilter')) {
+  b.onclick = () => {
+    probFilter = b.dataset.filter;
+    probSel = -1;
+    renderProblems();
+  };
+}
+$('probCurOnly').onchange = () => {
+  probCurOnly = $('probCurOnly').checked;
+  probSel = -1;
+  renderProblems();
+};
+$('probEn').onchange = () => {
+  probShowEn = $('probEn').checked;
+  editor.setShowEnglish(probShowEn);
+  renderProblems();
+};
+const stepProblem = (delta) => {
+  const items = filteredProblems();
+  if (!items.length) return toast('没有可跳转的问题。');
+  probSel = probSel < 0 ? (delta > 0 ? 0 : items.length - 1) : (probSel + delta + items.length) % items.length;
+  renderProblems();
+  $('probList')?.querySelector('.probRow.selected')?.scrollIntoView({ block: 'nearest' });
+  jumpToDiag(items[probSel]);
+};
+on('probPrev', () => stepProblem(-1));
+on('probNext', () => stepProblem(1));
+on('probCopy', async () => {
+  const items = filteredProblems();
+  if (!items.length) return toast('当前筛选下没有可复制的问题。');
+  const lines = items.map((d) => {
+    const loc = d.file
+      ? d.file + (d.asmLine ? ` (asm:${d.asmLine})` : d.line ? `:${d.line}${d.col ? ':' + d.col : ''}` : '')
+      : '';
+    const head = `[${d.severity === 'error' ? '错误' : '警告'}][${d.source === 'build' ? '编译' : '检查'}] ${loc ? loc + ' ' : ''}${d.zh}`;
+    const parts = [head];
+    if (d.hint) parts.push('  建议：' + d.hint);
+    if (probShowEn && (d.raw || d.en) && (d.raw || d.en) !== d.zh) parts.push('  原文：' + (d.raw || d.en));
+    return parts.join('\n');
+  });
+  const payload = lines.join('\n');
+  try {
+    await navigator.clipboard.writeText(payload);
+    toast('已复制 ' + items.length + ' 条问题');
+  } catch {
+    try {
+      const ta = el('textarea', '');
+      ta.value = payload;
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      toast('已复制 ' + items.length + ' 条问题');
+    } catch {
+      toast('复制失败，请手动选择复制。');
+    }
+  }
 });
 on('smaller', () => {
   font = Math.max(12, font - 1);

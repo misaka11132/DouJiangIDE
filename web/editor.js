@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createCompletions } from './completion.js';
-import { EditorSelection, EditorState, Prec } from '@codemirror/state';
+import { EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -11,6 +11,8 @@ import {
   ViewPlugin,
   MatchDecorator,
   Decoration,
+  GutterMarker,
+  gutter,
   highlightSpecialChars,
 } from '@codemirror/view';
 import {
@@ -162,8 +164,71 @@ const phrases = {
   'Fold line': '折叠',
   'Unfold line': '展开',
 };
-export function startEditor(parent, changed, position, getProject, provider = null) {
+export function startEditor(parent, changed, position, getProject, provider = null, onQuickFix = null) {
   const completion = createCompletions(getProject, provider);
+  const setDiagsEffect = StateEffect.define();
+  const errGutterMarker = new (class extends GutterMarker {
+    toDOM() {
+      const s = document.createElement('span');
+      s.className = 'dj-dot err';
+      s.title = '查看错误详情';
+      s.setAttribute('aria-label', '错误标记');
+      return s;
+    }
+  })();
+  const warnGutterMarker = new (class extends GutterMarker {
+    toDOM() {
+      const s = document.createElement('span');
+      s.className = 'dj-dot warn';
+      s.title = '查看警告详情';
+      s.setAttribute('aria-label', '警告标记');
+      return s;
+    }
+  })();
+  function buildDiagDecos(doc, list) {
+    const lineMap = new Map();
+    const builder = new RangeSetBuilder();
+    const ranges = [];
+    for (const d of list || []) {
+      if (!d || !Number.isInteger(d.line) || d.line < 1 || d.line > doc.lines) continue;
+      if (!lineMap.has(d.line)) lineMap.set(d.line, []);
+      lineMap.get(d.line).push(d);
+      const lineObj = doc.line(d.line);
+      let from = lineObj.from + Math.max(0, (d.col || 1) - 1);
+      let to = d.endCol ? lineObj.from + Math.max(0, d.endCol - 1) : from + 1;
+      from = Math.min(from, lineObj.to);
+      to = Math.min(Math.max(to, from), lineObj.to);
+      if (to <= from) {
+        if (lineObj.to > lineObj.from) {
+          from = Math.max(lineObj.from, lineObj.to - 1);
+          to = lineObj.to;
+        } else continue;
+      }
+      ranges.push({ from, to, cls: d.severity === 'error' ? 'dj-diag-err' : 'dj-diag-warn' });
+    }
+    ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+    for (const r of ranges) {
+      builder.add(r.from, r.to, Decoration.mark({ class: r.cls }));
+    }
+    return { list: list || [], decos: builder.finish(), lineMap };
+  }
+  const diagField = StateField.define({
+    create: () => ({ list: [], decos: Decoration.none, lineMap: new Map() }),
+    update(val, tr) {
+      for (const e of tr.effects) {
+        if (e.is(setDiagsEffect)) return buildDiagDecos(tr.state.doc, e.value);
+      }
+      if (tr.docChanged && val.decos !== Decoration.none) {
+        return { ...val, decos: val.decos.map(tr.changes) };
+      }
+      return val;
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.decos),
+  });
+  let diagTipTimer = null;
+  let diagTip = null;
+  let showEnglishTip = true;
+  let diagByFile = new Map();
   let states = new Map(),
     savedViews = new Map(),
     current = '',
@@ -252,6 +317,32 @@ export function startEditor(parent, changed, position, getProject, provider = nu
       selection,
       extensions: [
         EditorState.phrases.of(phrases),
+        diagField,
+        gutter({
+          class: 'dj-diag-gutter',
+          markers(view) {
+            const lm = view.state.field(diagField).lineMap;
+            const b = new RangeSetBuilder();
+            const lines = [...lm.keys()].sort((a, c) => a - c);
+            for (const ln of lines) {
+              if (ln < 1 || ln > view.state.doc.lines) continue;
+              const items = lm.get(ln);
+              const isErr = items.some((x) => x.severity === 'error');
+              b.add(view.state.doc.line(ln).from, view.state.doc.line(ln).from, isErr ? errGutterMarker : warnGutterMarker);
+            }
+            return b.finish();
+          },
+          domEventHandlers: {
+            click(view, line) {
+              const ln = view.state.doc.lineAt(line.from).number;
+              const items = view.state.field(diagField).lineMap.get(ln);
+              if (!items?.length) return false;
+              const rect = view.coordsAtPos(line.from);
+              showDiagTip(items, rect ? rect.left + 12 : 40, rect ? rect.bottom + 4 : 80);
+              return true;
+            },
+          },
+        }),
         history(),
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -309,6 +400,133 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     });
   }
   const v = new EditorView({ parent, state: stateFor('') });
+  diagTip = document.createElement('div');
+  diagTip.className = 'diagTip';
+  diagTip.hidden = true;
+  diagTip.setAttribute('role', 'tooltip');
+  document.body.append(diagTip);
+  const hideDiagTip = () => {
+    clearTimeout(diagTipTimer);
+    diagTip.hidden = true;
+  };
+  function showDiagTip(items, rawX, rawY) {
+    if (!items?.length) return hideDiagTip();
+    diagTip.replaceChildren();
+    for (const d of items.slice(0, 6)) {
+      const box = document.createElement('div');
+      box.className = 'diagTipItem';
+      const head = document.createElement('div');
+      head.className = 'diagTipHead ' + (d.severity === 'error' ? 'err' : 'warn');
+      head.textContent = (d.severity === 'error' ? '错误' : '警告') + ' · ' + d.zh;
+      box.append(head);
+      if (d.hint) {
+        const h = document.createElement('div');
+        h.className = 'diagTipHint';
+        h.textContent = d.hint;
+        box.append(h);
+      }
+      if (showEnglishTip && d.en && d.en !== d.zh) {
+        const raw = document.createElement('div');
+        raw.className = 'diagTipRaw';
+        raw.textContent = d.en;
+        box.append(raw);
+      }
+      if (d.fix) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'probFixBtn';
+        btn.textContent = '修复：' + d.fix.label;
+        btn.onpointerdown = (e) => e.preventDefault();
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          hideDiagTip();
+          if (onQuickFix) onQuickFix(d);
+          else applyFix(d.fix);
+        };
+        box.append(btn);
+      }
+      diagTip.append(box);
+    }
+    diagTip.hidden = false;
+    const x = Math.min(Math.max(8, rawX), Math.max(8, window.innerWidth - diagTip.offsetWidth - 8));
+    const y = Math.min(Math.max(8, rawY), Math.max(8, window.innerHeight - diagTip.offsetHeight - 8));
+    diagTip.style.left = x + 'px';
+    diagTip.style.top = y + 'px';
+  }
+  function applyFix(fix) {
+    if (!fix || !Number.isInteger(fix.fromLine) || !Number.isInteger(fix.toLine)) return false;
+    const doc = v.state.doc;
+    if (fix.fromLine < 1 || fix.fromLine > doc.lines || fix.toLine < 1 || fix.toLine > doc.lines) return false;
+    if (fix.id === 'include') {
+      const text = doc.toString();
+      const hdr = fix.insert.match(/<([^>]+)>/)?.[1];
+      if (hdr && new RegExp('#\\s*include\\s*[<"]' + hdr.replace('.', '\\.') + '[>"]', 'i').test(text)) return false;
+      v.dispatch({
+        changes: { from: 0, to: 0, insert: fix.insert },
+        userEvent: 'input.quickfix',
+        scrollIntoView: true,
+      });
+      v.focus();
+      return true;
+    }
+    const fLine = doc.line(fix.fromLine);
+    const tLine = doc.line(fix.toLine);
+    const from = Math.min(fLine.to, fLine.from + Math.max(0, (fix.fromCol || 1) - 1));
+    const to = Math.min(tLine.to, tLine.from + Math.max(0, (fix.toCol || 1) - 1));
+    if (fix.id === 'semi') {
+      if (fLine.text.trimEnd().endsWith(';')) return false;
+      const pos = fLine.from + fLine.text.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '').trimEnd().length;
+      v.dispatch({
+        changes: { from: pos, to: pos, insert: ';' },
+        selection: { anchor: pos + 1 },
+        userEvent: 'input.quickfix',
+        scrollIntoView: true,
+      });
+      v.focus();
+      return true;
+    }
+    if (fix.id === 'halfwidth' && to > from) {
+      const ch = doc.sliceString(from, to);
+      if (ch.length !== 1 || ch === fix.insert) return false;
+    }
+    v.dispatch({
+      changes: { from, to, insert: fix.insert },
+      selection: { anchor: from + fix.insert.length },
+      userEvent: 'input.quickfix',
+      scrollIntoView: true,
+    });
+    v.focus();
+    return true;
+  }
+  const diagAtCoords = (clientX, clientY) => {
+    const pos = v.posAtCoords({ x: clientX, y: clientY });
+    if (pos == null) return null;
+    const ln = v.state.doc.lineAt(pos).number;
+    const items = v.state.field(diagField).lineMap.get(ln);
+    return items?.length ? items : null;
+  };
+  v.dom.addEventListener('mousemove', (e) => {
+    if (Date.now() - lastTouch < 800) return;
+    const hit = e.target?.closest?.('.dj-diag-err,.dj-diag-warn');
+    if (!hit) {
+      clearTimeout(diagTipTimer);
+      return;
+    }
+    clearTimeout(diagTipTimer);
+    const { clientX, clientY } = e;
+    diagTipTimer = setTimeout(() => {
+      const items = diagAtCoords(clientX, clientY);
+      if (items) showDiagTip(items, clientX + 6, clientY + 14);
+    }, 160);
+  });
+  v.dom.addEventListener('mouseleave', () => clearTimeout(diagTipTimer));
+  v.contentDOM.addEventListener('click', (e) => {
+    if (Date.now() - lastTouch >= 1000) return;
+    const hit = e.target?.closest?.('.dj-diag-err,.dj-diag-warn');
+    if (!hit) return;
+    const items = diagAtCoords(e.clientX, e.clientY);
+    if (items) showDiagTip(items, e.clientX, e.clientY + 16);
+  });
   const menu = document.createElement('div');
   menu.className = 'fly editorMenu';
   menu.role = 'menu';
@@ -379,18 +597,29 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     'pointerdown',
     (e) => {
       if (!menu.hidden && !menu.contains(e.target)) hideMenu();
+      if (!diagTip.hidden && !diagTip.contains(e.target) && !e.target.closest?.('.dj-dot,.dj-diag-err,.dj-diag-warn'))
+        hideDiagTip();
     },
     true,
   );
   document.addEventListener('keydown', (e) => {
     if (!menu.hidden && e.key === 'Escape') hideMenu();
+    if (!diagTip.hidden && e.key === 'Escape') hideDiagTip();
   });
-  addEventListener('resize', hideMenu);
-  addEventListener('blur', hideMenu);
+  addEventListener('resize', () => {
+    hideMenu();
+    hideDiagTip();
+  });
+  addEventListener('blur', () => {
+    hideMenu();
+    hideDiagTip();
+  });
   function show(name, src, reset = false) {
     hideMenu();
+    hideDiagTip();
     if (reset) {
       states.clear();
+      diagByFile.clear();
       current = '';
     }
     if (current) states.set(current, { state: v.state, y: v.scrollDOM.scrollTop, x: v.scrollDOM.scrollLeft });
@@ -401,6 +630,7 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     const x = prev ? prev.x : saved?.[3] || 0;
     v.setState(prev?.state || stateFor(src, saved, name));
     if (saved) savedViews.delete(name);
+    if (current) v.dispatch({ effects: setDiagsEffect.of(diagByFile.get(current) || []) });
     v.scrollDOM.scrollTop = y;
     v.scrollDOM.scrollLeft = x;
     requestAnimationFrame(() => {
@@ -442,14 +672,17 @@ export function startEditor(parent, changed, position, getProject, provider = nu
     forget(key) {
       states.delete(key);
       savedViews.delete(key);
+      diagByFile.delete(key);
       if (current === key) current = '';
     },
     rename(from, to) {
       if (current === from) current = to;
       if (states.has(from)) states.set(to, states.get(from));
       if (savedViews.has(from)) savedViews.set(to, savedViews.get(from));
+      if (diagByFile.has(from)) diagByFile.set(to, diagByFile.get(from));
       states.delete(from);
       savedViews.delete(from);
+      diagByFile.delete(from);
     },
     resize: () => v.requestMeasure(),
     undo: () => {
@@ -464,14 +697,40 @@ export function startEditor(parent, changed, position, getProject, provider = nu
       openSearchPanel(v);
       if (replace === true) v.dom.querySelector('.cm-search input[name="replace"]')?.focus();
     },
-    jump: (n) => {
-      const pos = v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines)).from;
+    jump: (n, col = 1) => {
+      const lineObj = v.state.doc.line(Math.min(Math.max(1, n), v.state.doc.lines));
+      const pos = Math.min(lineObj.to, lineObj.from + Math.max(0, (col || 1) - 1));
       v.dispatch({
         selection: { anchor: pos },
         effects: EditorView.scrollIntoView(pos, { y: 'center' }),
       });
       v.focus();
     },
+    setDiagnostics: (fileKey, list) => {
+      if (!fileKey) return;
+      diagByFile.set(fileKey, list || []);
+      if (current === fileKey) {
+        v.dispatch({ effects: setDiagsEffect.of(list || []) });
+      }
+    },
+    clearDiagnostics: (prefix = '') => {
+      hideDiagTip();
+      if (!prefix) {
+        diagByFile.clear();
+        if (current) v.dispatch({ effects: setDiagsEffect.of([]) });
+        return;
+      }
+      for (const k of [...diagByFile.keys()]) {
+        if (k === prefix || k.startsWith(prefix)) diagByFile.delete(k);
+      }
+      if (current && (current === prefix || current.startsWith(prefix))) {
+        v.dispatch({ effects: setDiagsEffect.of([]) });
+      }
+    },
+    setShowEnglish: (flag) => {
+      showEnglishTip = !!flag;
+    },
+    applyFix,
     type: (s) => {
       if (s === 'tab') completion.tab(v);
       else if (s === 'complete') startCompletion(v);

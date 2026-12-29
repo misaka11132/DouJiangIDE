@@ -315,14 +315,91 @@ function convert(code, file) {
     __xdata: 'xdata',
     __code: 'code',
   };
+  const exprEndOps = new Set([
+    ';', ',', '=', ')', ']', '}', '[', ':', '?', '++', '--',
+    '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=',
+    '+', '-', '/', '%', '&', '|', '^', '<', '>', '<=', '>=', '==', '!=', '&&', '||', '.', '->',
+  ]);
+  const exprStartOps = new Set([
+    '=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=',
+    '+', '-', '*', '/', '%', '(', '[', '?', ':', '&&', '||', '&', '|', '^',
+    '==', '!=', '<', '>', '<=', '>=', '!', '~', ',',
+  ]);
+  const cTypeWords = new Set([
+    'char', 'int', 'short', 'long', 'signed', 'unsigned', 'float', 'double', 'void',
+    'struct', 'union', 'enum', '__bit', 'bit',
+  ]);
+  const cDeclStarts = new Set([
+    ...cTypeWords, 'const', 'volatile', 'static', 'extern',
+  ]);
+  const reservedNames = new Set([
+    'code', 'data', 'idata', 'pdata', 'xdata', 'bdata', 'bit',
+    'sbit', 'sfr', 'sfr16', 'reentrant', 'interrupt', 'using', '_at_', 'inline', 'restrict',
+  ]);
+  const memSpaces = new Set(['code', 'data', 'idata', 'pdata', 'xdata']);
   const toks = tokenize(code, file);
   const nextSig = (idx) => {
     for (let k = idx + 1; k < toks.length; k++) if (toks[k].type !== 'ws' && toks[k].type !== 'pp') return k;
     return -1;
   };
+  const prevSig = (idx) => {
+    for (let k = idx - 1; k >= 0; k--) if (toks[k].type !== 'ws' && toks[k].type !== 'pp') return k;
+    return -1;
+  };
   const fail = (tok, en, zh) => {
     const t = tok || { file, line: 1 };
     throw Error(t.file + ':' + t.line + ': error: ' + en + ' (' + zh + ')');
+  };
+  const failKeyword = (tok, kw, isSdcc = false) => {
+    const label = isSdcc ? 'SDCC/C11' : 'C51';
+    fail(
+      tok,
+      label + " keyword '" + kw + "' used as identifier",
+      label + ' 关键字 ' + kw + ' 不能用作变量、参数、函数或成员名，请改用其他名称（如 ' + kw + '_val）',
+    );
+  };
+  const isMemKwConflict = (idx) => {
+    const pi = prevSig(idx),
+      ni = nextSig(idx),
+      p = pi >= 0 ? toks[pi] : null,
+      n = ni >= 0 ? toks[ni] : null;
+    if (p && (p.value === '.' || p.value === '->' || p.value === 'struct' || p.value === 'union' || p.value === 'enum'))
+      return true;
+    if (n && n.type === 'op' && exprEndOps.has(n.value)) return true;
+    if (n && n.type === 'op' && n.value === '*' && p && ((p.type === 'op' && exprStartOps.has(p.value)) || p.value === 'return'))
+      return true;
+    if (n && n.type === 'op' && n.value === '(') {
+      const n2 = nextSig(ni);
+      if (n2 === -1 || toks[n2].value !== '*') return true;
+    }
+    return false;
+  };
+  const isBitKwConflict = (idx) => {
+    const pi = prevSig(idx),
+      ni = nextSig(idx),
+      p = pi >= 0 ? toks[pi] : null,
+      n = ni >= 0 ? toks[ni] : null;
+    if (p && (p.value === '.' || p.value === '->' || p.value === '*' || cTypeWords.has(p.value))) return true;
+    if (n && n.type === 'op') {
+      if (n.value === ')' || n.value === ',') {
+        if (p && p.value !== '(' && p.value !== ',' && p.value !== 'const' && p.value !== 'volatile') return true;
+        return false;
+      }
+      if (exprEndOps.has(n.value)) return true;
+      if (n.value === '*' && p && ((p.type === 'op' && exprStartOps.has(p.value)) || p.value === 'return'))
+        return true;
+      if (n.value === '(') {
+        const n2 = nextSig(ni);
+        if (n2 === -1 || toks[n2].value !== '*') return true;
+      }
+    }
+    return false;
+  };
+  const prevOutSig = () => {
+    for (let k = out.length - 1; k >= 0; k--) {
+      if (out[k].type !== 'ws' && out[k].type !== 'pp' && out[k].text !== '') return out[k];
+    }
+    return null;
   };
   const keepLines = (from, to) => {
     let s = '';
@@ -384,13 +461,59 @@ function convert(code, file) {
   };
   const out = [];
   const pushOut = (text, type, orig = null) => out.push({ text, type, orig });
+  const isFnAttrPos = () => {
+    const po = prevOutSig();
+    return !!(po && (po.text === ')' || po.type === 'fnAttr'));
+  };
+  const isIdentUse = (idx, allowSemiOrClose = false) => {
+    const pi = prevSig(idx),
+      ni = nextSig(idx),
+      p = pi >= 0 ? toks[pi] : null,
+      n = ni >= 0 ? toks[ni] : null;
+    if (p && (p.value === '.' || p.value === '->' || p.value === '*' || cDeclStarts.has(p.value))) return true;
+    if (n && n.type === 'op') {
+      if (allowSemiOrClose && (n.value === ';' || n.value === ',' || n.value === ')')) return false;
+      if (exprEndOps.has(n.value) || n.value === '(') return true;
+    }
+    return false;
+  };
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (t.type === 'ws' || t.type === 'pp' || t.type === 'str' || t.type === 'num' || t.type === 'op') {
+    if (t.type === 'pp') {
+      if (!t.file.startsWith('/inc/')) {
+        const pm = t.value.match(/^\s*#\s*pragma\s+([A-Za-z_]\w*)/i);
+        if (pm) {
+          const dir = pm[1].toLowerCase();
+          if (dir === 'asm' || dir === 'endasm' || dir === 'src') {
+            fail(
+              t,
+              "unsupported Keil C51 '#pragma " + pm[1] + "' inline assembly",
+              '不支持 Keil 内联汇编 #pragma ' +
+                pm[1] +
+                '，请改用 C 语句、intrins.h 的 _nop_() 或切换到 SDCC 原生模式使用 __asm/__endasm',
+            );
+          }
+          if (dir === 'compact' || dir === 'large') {
+            fail(
+              t,
+              "unsupported Keil C51 '#pragma " + pm[1] + "' memory model",
+              '不支持非 small 存储模型 #pragma ' +
+                pm[1] +
+                '，当前离线编译器仅支持 small 模型，大数组请改用 xdata/pdata 显式修饰',
+            );
+          }
+          if (dir === 'small') continue;
+        }
+      }
+      pushOut(t.value, t.type, t);
+      continue;
+    }
+    if (t.type === 'ws' || t.type === 'str' || t.type === 'num' || t.type === 'op') {
       pushOut(t.value, t.type, t);
       continue;
     }
     const w = t.value;
+    const isSys = t.file.startsWith('/inc/');
     // Track SDCC native __sfr __at(addr) NAME declarations (e.g. from 8051.h / 8052.h).
     if (w === '__sfr') {
       const iAt = nextSig(i);
@@ -416,10 +539,85 @@ function convert(code, file) {
       pushOut(w, 'id', t);
       continue;
     }
-    if (w === 'bdata') {
-      fail(t, "unsupported Keil C51 'bdata' memory space", '不支持 bdata 位寻址区，请改用 bit 变量或明确的 sbit 位地址');
+    if (!isSys) {
+      if (w === 'bdata') {
+        if (isMemKwConflict(i)) failKeyword(t, w);
+        fail(t, "unsupported Keil C51 'bdata' memory space", '不支持 bdata 位寻址区，请改用 bit 变量或明确的 sbit 位地址');
+      }
+      if (w === 'compact' || w === 'large' || w === 'small') {
+        const ni = nextSig(i),
+          n = ni >= 0 ? toks[ni] : null;
+        const fnFollow =
+          n &&
+          ((n.type === 'op' && (n.value === '{' || n.value === ';')) ||
+            (n.type === 'id' &&
+              (n.value === 'reentrant' ||
+                n.value === 'interrupt' ||
+                n.value === 'using' ||
+                n.value === 'small' ||
+                n.value === 'compact' ||
+                n.value === 'large')));
+        if (isFnAttrPos() && fnFollow) {
+          if (w === 'small') {
+            pushOut('', 'fnAttr', t);
+            continue;
+          }
+          fail(
+            t,
+            "unsupported Keil C51 '" + w + "' memory model qualifier",
+            '不支持非 small 存储模型修饰 ' + w + '，当前离线编译器仅支持 small 模型',
+          );
+        }
+      }
+      if (w === 'far') {
+        const pi = prevSig(i),
+          ni = nextSig(i),
+          p = pi >= 0 ? toks[pi] : null,
+          n = ni >= 0 ? toks[ni] : null;
+        const isDeclQual =
+          n &&
+          !(n.type === 'op' && exprEndOps.has(n.value)) &&
+          ((p &&
+            (cDeclStarts.has(p.value) || p.value === '*' || p.value === '}') &&
+            (n.type === 'id' || n.value === '*')) ||
+            ((!p || p.value === ';' || p.value === '{' || p.value === '}') && cDeclStarts.has(n.value)));
+        if (isDeclQual)
+          fail(
+            t,
+            "unsupported Keil C51 'far' memory space",
+            '不支持 Keil far 扩展存储区，STC89/8051 仅支持 data/idata/pdata/xdata/code',
+          );
+      }
+      if (w === 'alien') {
+        const ni = nextSig(i),
+          n = ni >= 0 ? toks[ni] : null;
+        if (n && cDeclStarts.has(n.value))
+          fail(t, "unsupported Keil C51 'alien' calling convention", '不支持 Keil alien 调用约定');
+      }
+      if (w === 'sfr32') {
+        const ni = nextSig(i),
+          n2 = ni >= 0 ? nextSig(ni) : -1;
+        if (ni >= 0 && toks[ni].type === 'id' && n2 >= 0 && toks[n2].value === '=')
+          fail(t, "unsupported 'sfr32' declaration", '不支持 sfr32 声明，STC89/8051 仅支持 sfr 与 sfr16');
+      }
+      if (w === 'inline' || w === 'restrict') {
+        const pi = prevSig(i),
+          ni = nextSig(i),
+          p = pi >= 0 ? toks[pi] : null,
+          n = ni >= 0 ? toks[ni] : null;
+        const validRestrict =
+          w === 'restrict' && p && p.value === '*' && n && (n.type === 'id' || n.value === ')' || n.value === ',');
+        if (
+          !validRestrict &&
+          ((p && (p.value === '.' || p.value === '->' || p.value === 'struct' || p.value === 'union' || p.value === 'enum')) ||
+            (n && n.type === 'op' && exprEndOps.has(n.value)) ||
+            (n && n.value === '('))
+        )
+          failKeyword(t, w, true);
+      }
     }
     if (w === 'sbit' || w === 'sfr' || w === 'sfr16') {
+      if (!isSys && isIdentUse(i)) failKeyword(t, w);
       let end = i + 1;
       while (end < toks.length && !(toks[end].type === 'op' && toks[end].value === ';')) {
         if (toks[end].type === 'op' && (toks[end].value === '{' || toks[end].value === '}'))
@@ -446,6 +644,7 @@ function convert(code, file) {
         for (let k = aIdx; k <= bIdx; k++) if (toks[k].type !== 'ws' && toks[k].type !== 'pp') sig.push(toks[k]);
         if (!sig.length) fail(t, 'empty item in ' + w + ' declaration', w + ' 并列声明存在多余逗号或空项');
         if (sig[0].type !== 'id') fail(sig[0], "expected identifier in '" + w + "' declaration", w + ' 声明缺少有效名称');
+        if (reservedNames.has(sig[0].value)) failKeyword(sig[0], sig[0].value, sig[0].value === 'inline' || sig[0].value === 'restrict');
         if (sig.length < 3 || sig[1].type !== 'op' || sig[1].value !== '=')
           fail(sig[0], "expected '=' in '" + w + ' ' + sig[0].value + "'", w + ' 声明 ' + sig[0].value + ' 缺少 "= 地址"');
         const addr = evalRegAddr(w, sig[0], sig.slice(2));
@@ -460,6 +659,11 @@ function convert(code, file) {
       continue;
     }
     if (w === 'interrupt' || w === 'using') {
+      if (!isSys) {
+        const ni = nextSig(i),
+          n = ni >= 0 ? toks[ni] : null;
+        if (isIdentUse(i) && !(n && n.value === '(' && isFnAttrPos())) failKeyword(t, w);
+      }
       const iVal = nextSig(i);
       if (iVal === -1) fail(t, "missing number after '" + w + "'", '缺少有效的 ' + w + ' 编号');
       let endIdx = iVal,
@@ -484,13 +688,24 @@ function convert(code, file) {
         fail(t, "invalid 'using' register bank " + num, 'using 寄存器组编号仅支持 0-3');
       if (w === 'interrupt' && (num < 0 || num > 31))
         fail(t, "invalid 'interrupt' vector " + num, 'interrupt 中断号需为 0-31 的整数');
-      pushOut('__' + w + '(' + num + ')', 'syn', t);
+      pushOut('__' + w + '(' + num + ')', 'fnAttr', t);
       const nl = keepLines(i, endIdx);
       if (nl) pushOut(nl, 'ws');
       i = endIdx;
       continue;
     }
     if (w === '_at_') {
+      if (!isSys) {
+        const pi = prevSig(i),
+          ni = nextSig(i),
+          p = pi >= 0 ? toks[pi] : null,
+          n = ni >= 0 ? toks[ni] : null;
+        if (
+          (p && (p.value === '.' || p.value === '->' || p.value === '*' || cDeclStarts.has(p.value))) ||
+          (n && n.type === 'op' && ['=', ';', ',', ')', ']', '}', '[', '.', '->', '++', '--'].includes(n.value))
+        )
+          failKeyword(t, w);
+      }
       let end = i + 1,
         depth = 0;
       const exprToks = [];
@@ -567,7 +782,12 @@ function convert(code, file) {
       continue;
     }
     if (Object.prototype.hasOwnProperty.call(attrs, w)) {
-      pushOut(attrs[w], 'attr', t);
+      if (!isSys) {
+        if (memSpaces.has(w) && isMemKwConflict(i)) failKeyword(t, w);
+        if (w === 'bit' && isBitKwConflict(i)) failKeyword(t, w);
+        if (w === 'reentrant' && !isFnAttrPos()) failKeyword(t, w);
+      }
+      pushOut(attrs[w], w === 'reentrant' ? 'fnAttr' : 'attr', t);
       continue;
     }
     pushOut(w, 'id', t);

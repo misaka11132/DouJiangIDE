@@ -1,14 +1,36 @@
-# 豆浆IDE 1.0.0 · C51
+# 豆浆IDE · C51
 
 在鸿蒙手机、平板和适配的电脑窗口中编辑 C51 源码，离线编译为 Intel HEX，通过 CH340 烧录或收发串口数据。
 
-[维护交接](AGENTS.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
+> **1.0.1 开发预览已在分支 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 更新至 `beta.1`（尚未合并至 `main`，非正式发布）**
+>
+> [1.0.1 分支源码](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) · [1.0.1 源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) · [开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [HAP 构建脚本](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh) · [验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md) · [回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt) · [发布核对](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)
 
-**直接试用**　用桌面浏览器打开 [内置离线页面](entry/src/main/resources/rawfile/index.html)，按 F7 编译示例。USB 功能需使用鸿蒙应用。
+| 状态 | 版本 / 分支 | 包名与版本码 | 说明 |
+| --- | --- | --- | --- |
+| **已上架** | 鸿蒙应用市场 `1.0.0` | `com.doujiang.ide`（基线 `10000`） | 正式上架版本。跨包名迁移数据请先导出工作区备份 ZIP。 |
+| **当前默认分支** | `main` / 标签 [`v1.0.0`](https://github.com/misaka11132/DouJiangIDE/tree/v1.0.0) | `com.doujiang.stcisp` / `20101` | `1.0.0` 历史归档源码，保留历史标签、构建配置与离线页面，不混入未验收开发代码。 |
+| **开发预览（未发布）** | [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) | `com.doujiang.ide`（基线 `10000`） | 已完成 `dev.1`–`dev.8` 与 `beta.1` 离线综合验收；正式升级版本码以发布前应用市场核对为准。 |
 
-**打开工程**　用 DevEco Studio 打开此仓库根目录。离线页面与编译器已包含在工程中。用自己的签名运行，先按检查表做无擦写检测。
+### 1.0.1 开发预览主要改进
 
-**版本与历史**　`main` 从豆浆ISP 的 `demo` 延续到豆浆IDE。`v1.0.0` 以开发快照 2.1.0 为起点，包名保留 `com.doujiang.stcisp`，内部版本码递增到 `20101`。构建和离线回归已通过，真机仍待复测。历史按留存源码和修改脚本重建，详见[版本记录](CHANGELOG.md)。
+- **工程与编辑体验**（`dev.1`–`dev.3`）：对齐正式包名并自动注入版本号，补充脱敏[发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)；修复鼠标精确选区，完善右键剪贴板、查找替换、光标滚动记忆与 ISP 配置跨项目持久化；支持多级目录懒加载、文件增删改移复制、工作区搜索与多工程严格隔离。
+- **多格式、安全 ZIP 与 C51 兼容**（`dev.4`–`dev.5`）：支持 `TXT`/`JSON`/`ASM` 编辑、纯 DOM 安全 Markdown 预览、带路径穿越与解压上限校验的 ZIP 预览往返、鸿蒙打开/分享桥接；增强 `reg52.h`/`intrins.h`/`absacc.h` 兼容头、多行 `sbit`/`sfr`/`interrupt`/`using`、`_at_` 地址定位及链接器 `unitN` 原文件名映射。
+- **离线中文诊断与快速修复**（`dev.6`）：将预处理器/编译器/汇编器/链接器报错映射为中文说明（保留英文原文），提供后台静态检查 Worker、编辑器波浪线与问题面板、以及可单步撤销的快速修复。
+- **智能烧录、串口增强与本地历史**（`dev.7`–`dev.8`）：默认「智能推荐」分层烧录、DTR/RTS 冷启动安全确认门控与分阶段速率协商；串口终端增加常用指令、暂停显示计数保持与日志导出；新增按工程/文件隔离的本地历史快照、差异预览、配额保护与异常退出草稿恢复。
+- **`beta.1` 缺陷修复与构建脚本**：即时清除过期编译诊断、隔离过期编译日志、保留目录复制/移动编码元数据、修复带前导块注释行的补分号位置、原生桥接补充冷启动确认兜底，并新增可复用的 [`scripts/build_hap.sh`](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh) 无签名 HAP 构建脚本。
+
+**测试范围与待验项**：`1.0.1` 分支已通过离线 Node 套件（协议、桥接、编译、串口与 `dev4`–`dev8`）、`beta.1` 量化压力回归、Playwright 离线浏览器测试与 `uCsim s51` 8052 监听模拟（详见[开发分支回归记录](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/tests/RESULTS.txt)）。**尚未正式发布**：HarmonyOS SDK 无签名 `assembleHap` 构建、真实 CH340/STC89 硬件烧录与免按键复位、串口高频实测、折叠屏多端适配、覆盖升级与 Keil 4 实机回导仍待验收（详见[开发分支验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)）。
+
+---
+
+**本分支（`main` · `v1.0.0` 归档源码）文档**：[维护交接](AGENTS.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
+
+**直接试用**　用桌面浏览器打开 [内置离线页面](entry/src/main/resources/rawfile/index.html)（`main` 的 `1.0.0` 归档版本），按 F7 编译示例。想试用 `1.0.1` 开发预览，请下载 [1.0.1 源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) 后用浏览器打开包内 `entry/src/main/resources/rawfile/index.html`。USB 功能需使用鸿蒙应用。
+
+**打开工程**　用 DevEco Studio 打开仓库根目录。离线页面与编译器已包含在工程中。用自己的签名运行，先按检查表做无擦写检测。
+
+**版本与历史**　`main` 从豆浆ISP 的 `demo` 延续到豆浆IDE `v1.0.0` 历史归档（`com.doujiang.stcisp` / `20101`）；已上架的鸿蒙应用 `1.0.0` 使用包名 `com.doujiang.ide`；`1.0.1` 开发预览在独立分支 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 推进。历史按留存源码和修改脚本重建，详见[版本记录](CHANGELOG.md)。
 
 在仓库根目录执行以下命令可查看提交，并把独立的 ISP 工程检出到相邻目录，当前 IDE 工程保持不变。
 
@@ -19,9 +41,11 @@ git worktree add --detach ../DouISP-demo demo
 
 ![编辑器与本地编译结果，来自离线网页版](docs/editor.png)
 
+> 以下操作说明对应当前 `main` 分支（`v1.0.0` 归档快照）。`1.0.1` 最新功能与真机验收说明请查阅 [`misaka11132/dev-1.0.1` 的 README](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/README.md) 与[验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)。
+
 ## 从开发版迁移
 
-先在旧版导出工程 ZIP 留底。用原来的签名安装新版。可以读取 2.0.0 单工程草稿和 2.0.1 多目录草稿，升级后整份工作区按新格式保存。回退前请先导出。网页版更换文件名或位置后，浏览器可能会分配新的本地存储，用 ZIP 迁移最稳妥。
+先在旧版导出工程 ZIP 留底。相同包名且同签名安装时，可以读取 2.0.0 单工程草稿和 2.0.1 多目录草稿，升级后整份工作区按新格式保存。跨包名（例如从历史 `com.doujiang.stcisp` 迁移至已上架的 `com.doujiang.ide`）应用沙盒相互独立，请通过工作区备份 ZIP 导入迁移。回退前请先导出。网页版更换文件名或位置后，浏览器可能会分配新的本地存储，用 ZIP 迁移最稳妥。
 
 ## 第一次使用
 
@@ -102,15 +126,17 @@ git worktree add --detach ../DouISP-demo demo
 
 先在本机为项目配置自己的鸿蒙调试签名，选中测试设备后运行。包名与旧版相同，同签名安装可能替换旧版，签名不一致可能导致安装失败。上课前请保留已验证的可用版本。请妥善保管以前的工程与签名材料。
 
-本次产物未签名，未上传应用市场或 GitHub。发布需在自己的环境使用正确的发布签名，按实际功能更新商店名称、介绍、截图和隐私说明。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
+`1.0.0`（`com.doujiang.ide`）已上架鸿蒙应用市场，本仓库源码已公开于 GitHub。`main` 分支保留 `v1.0.0` 历史归档源码（`com.doujiang.stcisp` / `20101`）；`1.0.1` 处于开发预览阶段，位于 [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) 分支，尚未正式发布，需在完成 HarmonyOS 原生构建、真机验收及发布签名后上架。发布升级版本码须以应用市场核对为准。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
 
-- [重建编译器、界面与测试](docs/BUILD.md)
-- [本地数据说明](docs/DATA.md)
-- [实机检查表](docs/CHECK.md)
+- [1.0.1 开发分支（`misaka11132/dev-1.0.1`）](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) · [源码 ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip)
+- [1.0.1 开发路线图](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [1.0.1 发布核对说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/RELEASE.md)
+- [重建编译器、界面与测试](docs/BUILD.md)（[1.0.1 构建说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [HAP 构建脚本](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/scripts/build_hap.sh)）
+- [本地数据说明](docs/DATA.md)（[1.0.1 本地数据说明](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/DATA.md)）
+- [实机检查表](docs/CHECK.md)（[1.0.1 验收清单](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)）
 - [授权文本](LICENSE) · [第三方清单](THIRD_PARTY.txt)
 
 本工程原创代码采用 GPL-3.0-or-later。第三方代码保留各自的授权。编译器源码包、构建脚本与运行库来源位于 toolchain。分享二进制时请同时提供对应版本的源码和许可。勿将含个人信息的本地工程、测试素材或签名文件提交到公开仓库。
 
 ## English
 
-DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. Open this directory in DevEco Studio and configure your own signing identity. The separate offline HTML edition supports editing, local builds and export. Hardware features require the native app. This development build still needs on-device validation. The original application code is available under GPL-3.0-or-later.
+DouJiang IDE is an offline C51 editor, MCS-51 compiler, STC89 programmer and CH340 serial terminal for HarmonyOS. Version `1.0.0` (`com.doujiang.ide`) is published on the HarmonyOS AppGallery; this default `main` branch preserves the `v1.0.0` historical archive (`com.doujiang.stcisp` / `20101`). Active `1.0.1` preview work (`beta.1`, unreleased) lives on [`misaka11132/dev-1.0.1`](https://github.com/misaka11132/DouJiangIDE/tree/misaka11132/dev-1.0.1) ([ZIP](https://github.com/misaka11132/DouJiangIDE/archive/refs/heads/misaka11132/dev-1.0.1.zip) · [Roadmap](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/ROADMAP.md) · [Build](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/BUILD.md) · [Checklist](https://github.com/misaka11132/DouJiangIDE/blob/misaka11132/dev-1.0.1/docs/CHECK.md)), with offline regression suites passing while unsigned HAP builds and on-device validation remain pending. The app bundles the SDCC toolchain as WebAssembly and uses ArkTS for file access and USB. The separate offline HTML edition supports editing, local builds and export; hardware features require the native app. Original application code is licensed under GPL-3.0-or-later.

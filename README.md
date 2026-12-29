@@ -2,13 +2,13 @@
 
 在鸿蒙手机、平板和适配的电脑窗口中编辑 C51 源码，离线编译为 Intel HEX，通过 CH340 烧录或收发串口数据。
 
-[维护交接](AGENTS.md) · [开发路线图](docs/ROADMAP.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
+[维护交接](AGENTS.md) · [开发路线图](docs/ROADMAP.md) · [版本历史](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [发布说明](docs/RELEASE.md) · [真机检查](docs/CHECK.md) · [本地数据](docs/DATA.md) · [回归记录](tests/RESULTS.txt)
 
 **直接试用**　用桌面浏览器打开 [内置离线页面](entry/src/main/resources/rawfile/index.html)，按 F7 编译示例。USB 功能需使用鸿蒙应用。
 
 **打开工程**　用 DevEco Studio 打开此仓库根目录。离线页面与编译器已包含在工程中。用自己的签名运行，先按检查表做无擦写检测。
 
-**版本与历史**　`main` 从豆浆ISP 的 `demo` 延续到豆浆IDE。`v1.0.0` 以开发快照 2.1.0 为起点，包名保留 `com.doujiang.stcisp`，内部版本码递增到 `20101`。构建和离线回归已通过，真机仍待复测。历史按留存源码和修改脚本重建，详见[版本记录](CHANGELOG.md)。
+**版本与历史**　`main` 从豆浆ISP 的 `demo` 延续到豆浆IDE。`v1.0.0` 历史标签保留原包名 `com.doujiang.stcisp` 与版本码 `20101`；当前开发分支已对齐正式上架包名 `com.doujiang.ide` 与已核实基线版本码 `10000`（正式升级版本码以发布前应用市场核对为准）。构建和离线回归已通过，真机仍待复测。历史按留存源码和修改脚本重建，详见[版本记录](CHANGELOG.md)与[发布说明](docs/RELEASE.md)。
 
 在仓库根目录执行以下命令可查看提交，并把独立的 ISP 工程检出到相邻目录，当前 IDE 工程保持不变。
 
@@ -21,7 +21,7 @@ git worktree add --detach ../DouISP-demo demo
 
 ## 从开发版迁移
 
-先在旧版导出工程 ZIP 留底。用原来的签名安装新版。可以读取 2.0.0 单工程草稿和 2.0.1 多目录草稿，升级后整份工作区按新格式保存。回退前请先导出。网页版更换文件名或位置后，浏览器可能会分配新的本地存储，用 ZIP 迁移最稳妥。
+先在旧版导出工程 ZIP 留底。相同包名且同签名安装时，可以读取 2.0.0 单工程草稿和 2.0.1 多目录草稿，升级后整份工作区按新格式保存；跨包名（例如从旧包名 `com.doujiang.stcisp` 迁移至 `com.doujiang.ide`）应用沙盒相互独立，请通过工作区备份 ZIP 导入迁移。回退前请先导出。网页版更换文件名或位置后，浏览器可能会分配新的本地存储，用 ZIP 迁移最稳妥。
 
 ## 第一次使用
 
@@ -105,6 +105,7 @@ git worktree add --detach ../DouISP-demo demo
 本次产物未签名，未上传应用市场或 GitHub。发布需在自己的环境使用正确的发布签名，按实际功能更新商店名称、介绍、截图和隐私说明。提交仓库前核对 build-profile.json5 等文件，移除签名配置和本机路径。
 
 - [开发路线图（1.0.1 / 1.0.2）](docs/ROADMAP.md)
+- [发布与上架核对说明](docs/RELEASE.md)
 - [重建编译器、界面与测试](docs/BUILD.md)
 - [本地数据说明](docs/DATA.md)
 - [实机检查表](docs/CHECK.md)

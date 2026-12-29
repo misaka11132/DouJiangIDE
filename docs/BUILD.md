@@ -12,6 +12,8 @@ node "$SDKROOT/hvigor/hvigor/bin/hvigor.js" --mode project -p product=default -p
 
 ## 前端与工具链
 
+更新版本时同步调整 `AppScope/app.json5` 的 `versionName` 与核实后的递增 `versionCode`、两级 `oh-package.json5`、`web/package.json`、`web/package-lock.json` 和 `THIRD_PARTY.txt`。`web/build.mjs` 在打包时自动读取 `AppScope/app.json5` 的 `versionName` 并注入 `web/app.js` 关于窗口；调整版本或前端代码后须重新执行 `npm --prefix web run build` 并提交 `rawfile/` 产物。上架与发布核对见 [发布说明](RELEASE.md)。
+
 架构从上到下为 CodeMirror 编辑器、C51 适配层、SDCC WebAssembly 工具、Intel HEX 校验，以及 ArkTS 的 CH340 和 STC89 协议。前端和原生层共用 Hex.ts 与 Stc.ts 中的配置。工程源代码传给独立 Worker，构建阶段不接收来自工程的任意命令。读写文档通过系统文件选择器，原生层再次校验 HEX 并显示覆盖确认框。
 
 修改 web 目录、芯片定义或工具链以后，在工程根目录执行以下命令。依赖锁文件来自 npm，首次获取依赖需要网络或已有缓存。网页用 esbuild 打包，生成文件已纳入工程。

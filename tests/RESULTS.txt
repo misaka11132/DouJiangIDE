@@ -215,13 +215,22 @@ Node.js 24.12.0、Python 3.12.3、Playwright Chromium Headless Shell 1260。
 未复编 ArkTS 或生成 HAP，原 34 条警告的剩余数量待 DevEco 核对。
 未连接硬件。ArkWeb 选区、系统文件选择器、USB 时序、冷启动、监听复位与烧录均待真机验证。
 
-1.0.1 开发预览 · 后续真机复验（用户反馈）
+1.0.1 版本号更新前 · 后续真机复验（维护者反馈）
 
-用户已在 DevEco Studio 完成 HAP 构建，构建环节仅剩签名。
-本次构建的哈希值和最新警告明细未提供，警告数量未核实。
+维护者已在 DevEco Studio 完成当时的 HAP 构建。该次构建哈希值及警告明细未提供。
 
 本轮 16 项中 15 项通过、0 项异常、1 项跳过、0 项未测，详见 docs/CHECK.md。
 - A1–A5、B1–B3、C1–C6、D1 通过，含无擦写芯片检测、硬件自动冷启动、自动下载速率、实板烧录与再次启动。
-- C7 串口助手跳过，待补测。签名后还需验证覆盖升级。
+- C7 串口助手跳过，待补测。
 
-以上反馈仅适用于本轮实测环境。前文的构建限制和硬件连接情况保留为当时的离线测试记录。
+维护者另确认最终版本 com.doujiang.ide 1.0.1（10001）构建成功并提交华为应用市场审核，审核结果尚未确认。
+另有直接覆盖安装正常的反馈。最终送审包从在架 1.0.0（10000）升级后的跨版本数据迁移仍待完整验证。
+
+2026-12-30　1.0.1（10001）合并回归
+
+- Node.js 24.12.0、Python 3.12.3、Playwright Chromium Headless Shell 1260。
+- 内置 index.html（2,191,809 字节）及 THIRD_PARTY.txt 重建后与开发版逐字节一致。离线关于窗口显示「豆浆IDE 1.0.1 · C51」。
+- scripts/check_repo.py --history 通过，覆盖版本、资源和 7 个历史归档。Hex.ts、Stc.ts 严格 TypeScript 检查通过。
+- npm --prefix tests test 与 beta1.mjs 通过。compile.mjs 生成普通与带监听 HEX，softisp.py 的 5 项 UART 模拟全部通过。
+- Playwright 的 ui、workspace、features、menus、selection、dev4、dev6、dev7、dev8、beta1 均通过。dev6 首轮重载后等待编辑器超时，单独重跑通过。
+- 本轮验证范围为仓库源码、内置离线页面和模拟链路。送审实包、签名和真机安装未经本轮验证。

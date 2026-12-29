@@ -2,9 +2,9 @@
 
 ## 快速构建
 
-DevEco Studio 直接打开上一级工程目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
+用 DevEco Studio 打开仓库根目录。界面和编译器预先打包在 entry/src/main/resources/rawfile/index.html。构建 HAP 不需运行下面的工具链重建步骤。用自己的调试签名在测试设备上运行。上传应用市场前另行构建发布签名的 APP。
 
-用户已在版本号更新前完成 HAP 构建，未提供该次构建的哈希值或警告明细。请在 DevEco Studio 重新构建，用 `python3 scripts/check_repo.py path/to/output.hap` 核对新包为 `com.doujiang.ide`、`1.0.1`、`10001`。
+维护者确认 `com.doujiang.ide` `1.0.1`（`10001`）已完成构建并提交华为应用市场审核，审核结果尚未确认。如需核对自行构建的包，参见下方「核对版本和仓库」。
 
 此前的 Linux 命令行验证使用 HarmonyOS SDK 5.0.1.106 Beta3，目标 API 13，兼容 API 12。示例命令在已经配好 SDK、Node、Java 和 Hvigor 的环境运行。`SDKROOT` 指向本机 HarmonyOS 命令行工具根目录。
 
@@ -87,7 +87,7 @@ python3 tests/softisp.py soft.hex
 - dev4.py、dev6.py、dev7.py、dev8.py 分别检查文档与 ZIP、诊断、ISP、串口与草稿。beta1.mjs 和 beta1.py 覆盖大型工作区及跨功能回归。
 - softisp.py 将实际编译产物放入 8052 模拟器，检查普通数据、指令截断、错字节、完整指令和噪声后的重试。通用模拟器可以检查新应答字节与寄存器写入，无法模拟 STC 专有 ROM 的复位流程。
 
-历次离线回归见[测试记录](../tests/RESULTS.txt)。[本轮真机复验](CHECK.md)仅覆盖实测环境，C7 串口助手和覆盖升级仍待验证。
+历次离线回归见[测试记录](../tests/RESULTS.txt)。[真机检查表](CHECK.md)记录了版本号更新前的复验结果和覆盖安装反馈。C7 串口助手与最终送审包的跨版本数据迁移仍待验证。
 
 ## 核对版本和仓库
 

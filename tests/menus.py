@@ -106,6 +106,21 @@ with sync_playwright() as pw:
     page.tap('#newProject')
     page.fill('#answer', '另一个目录')
     page.tap('#choices .primary')
+    page.set_viewport_size({'width': 1280, 'height': 820})
+    page.wait_for_function("document.querySelector('#tabs').scrollLeft === 0")
+    def check_active_tab():
+        page.wait_for_function("""() => {
+          const bar = document.querySelector('#tabs').getBoundingClientRect()
+          const tab = document.querySelector('.tab.current').getBoundingClientRect()
+          const close = document.querySelector('.tab.current .closeTab').getBoundingClientRect()
+          return tab.left >= bar.left - 1 && tab.right <= bar.right + 1 &&
+            close.right <= bar.right + 1 && close.width >= 30
+        }""", timeout=2500)
+    for width in [390, 286]:
+        page.set_viewport_size({'width': width, 'height': 740})
+        check_active_tab()
+    assert page.get_attribute('.tab.current', 'data-key') == '另一个目录/main.c'
+    page.set_viewport_size({'width': 390, 'height': 740})
     page.tap('#scopeLink')
     popup.get_by_text('C51_Project', exact=True).tap()
     assert '锁定' in page.inner_text('#scopeLink')
@@ -115,6 +130,15 @@ with sync_playwright() as pw:
     page.keyboard.press('Control+s')
     files = page.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2')).folders.map(f=>f.files['main.c'])")
     assert 'original' in files[0] and 'original' not in files[1]
+    page.tap('#newTab')
+    page.fill('#answer', '多位显示与控制程序使用说明.md')
+    page.tap('#choices .primary')
+    page.wait_for_selector('#mdModes')
+    page.set_viewport_size({'width': 286, 'height': 740})
+    check_active_tab()
+    page.tap('.tab.current .closeTab')
+    assert page.is_hidden('#mdModes')
+    print('PASS active tab and close target after rotation and Markdown toolbar resize')
     print('PASS search width, folder choices, touch hold, context and cross-root edit isolation')
     assert not errors, errors
     browser.close()

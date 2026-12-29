@@ -370,6 +370,10 @@ export function initPanels(save) {
     redraw();
   });
   new ResizeObserver(redraw).observe(document.querySelector('main'));
+  // Rotation, split panes and Markdown controls can all narrow the tab strip.
+  new ResizeObserver(() => {
+    $('tabs').querySelector('.current')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }).observe($('tabs'));
   // A drag over a selectable caption must never activate its action on release.
   let down;
   document.addEventListener(

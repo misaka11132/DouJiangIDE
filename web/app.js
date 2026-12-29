@@ -6,7 +6,9 @@ import {
   getLayout,
   initMenus,
   dismissMenu,
-  themes,
+  appearance,
+  deviceDark,
+  paintTheme,
   initLogs,
   setFocus,
   showTree,
@@ -124,7 +126,8 @@ let autoSave,
 const baselineCaptured = new Set(),
   lastAutoSnap = new Map();
 let font = 16,
-  palette = 'mint',
+  palette = 'dark',
+  accent = 'blue',
   installed = false,
   coldConfirmed = false,
   coldSessionOk = false,
@@ -794,6 +797,7 @@ function save(show = false) {
     sessionClean: unsaved.size === 0 && !dirty,
     font,
     palette,
+    accent,
     layout: getLayout(),
     isp: ispPrefs,
     ispExt,
@@ -854,11 +858,7 @@ function persist(show = false) {
   save(show);
 }
 function prefs() {
-  const dark = themes.find((t) => t[0] === palette)?.[2] || false;
-  root.classList.toggle('dark', dark);
-  root.dataset.palette = palette;
-  for (const b of $('themes').querySelectorAll('button'))
-    b.setAttribute('aria-pressed', b.dataset.theme === palette);
+  const dark = paintTheme(palette, accent);
   if (native) post('palette', { name: dark ? 'dark' : 'light' });
   root.style.setProperty('--code', font + 'px');
   text('size', font);
@@ -876,7 +876,7 @@ function recover(content) {
       ({ project, folders, tabs, folded } = w);
       first = w.active;
       font = Math.min(24, Math.max(12, +state.font || 16));
-      palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
+      ({ palette, accent } = appearance(state));
       ispPrefs = normalizeIspPrefs(state.isp, project);
       ispExt = normalizeIspExt(state.ispExt, state.isp);
       uart?.applyPrefs(state.serialPrefs);
@@ -2530,8 +2530,12 @@ initPanels(() => {
   if (started) schedule();
 });
 initLogs(uart);
-initMenus((id) => {
-  palette = id;
+deviceDark.addEventListener('change', () => {
+  if (palette === 'system') prefs();
+});
+initMenus((mode, color) => {
+  if (mode) palette = mode;
+  if (color) accent = color;
   prefs();
   schedule();
 });

@@ -138,9 +138,11 @@ with sync_playwright() as w, TemporaryDirectory() as tmp:
     wait(p, "document.querySelector('#mdPreview .mdCopy').textContent.includes('已复制')")
 
     # Dark mode switches Markdown preview background cleanly
-    light_bg = p.eval_on_selector("#mdPreview", "e => getComputedStyle(e).backgroundColor")
     p.click("#theme")
-    p.click('[data-theme="night"]')
+    p.click('[data-theme="light"]')
+    light_bg = p.eval_on_selector("#mdPreview", "e => getComputedStyle(e).backgroundColor")
+    p.click('[data-theme="dark"]')
+    p.keyboard.press('Escape')
     dark_bg = p.eval_on_selector("#mdPreview", "e => getComputedStyle(e).backgroundColor")
     assert light_bg != dark_bg
     p.click('#mdModes button[data-md="split"]')

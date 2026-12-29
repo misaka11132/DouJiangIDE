@@ -195,10 +195,18 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     edit(code);compile()
     print('PASS precise char/detail=0/cross-line selection, context menu, find/replace, IME and cursor/scroll memory')
     menu('theme')
-    for item in ['night','plum','olive','paper','mint','blue']:
-        if not p.is_visible('#themes'):menu('theme')
-        p.click('[data-theme="'+item+'"]')
-        assert p.get_attribute('html','data-palette')==item
+    for mode in ['light','dark','system']:
+        p.click(f'[data-theme="{mode}"]')
+        assert p.get_attribute('html','data-palette')==mode
+        for color in ['teal','coral','violet','amber','blue']:
+            p.click(f'[data-accent="{color}"].swatch')
+            assert p.is_visible('#themes') and p.get_attribute('html','data-accent')==color
+            assert p.locator('#colors [aria-pressed=true]').count()==1
+    for scheme in ['dark','light','dark']:
+        p.emulate_media(color_scheme=scheme)
+        p.wait_for_function("dark => document.documentElement.classList.contains('dark')===dark",arg=scheme=='dark')
+    k.press('Escape')
+    assert p.evaluate('document.activeElement.id')=='theme'
     menu('export');screenshot('exports')
     assert p.locator('#exports button').count()==6
     with p.expect_download() as f:menu('saveDir')
@@ -206,7 +214,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     with zipfile.ZipFile(path) as z:assert z.namelist()==['main.c']
     k.press('Control+Shift+s');assert p.is_visible('#exports');k.press('Escape')
     assert not p.is_visible('#exports')
-    print('PASS six themes, export menu, directory export contains sources only')
+    print('PASS three modes, five accents, export menu, directory export contains sources only')
     p.click('#config summary')
     for grip,dx in [('leftGrip',60),('rightGrip',-48)]:
         r=p.locator('#'+grip).bounding_box()
@@ -215,7 +223,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     assert p.locator('#inspector').bounding_box()['width']>308
     menu('hideTree');menu('hideRight');menu('save')
     p.reload();p.wait_for_selector('.cm-content')
-    assert p.get_attribute('html','data-palette')=='blue'
+    assert p.get_attribute('html','data-palette')=='system' and p.get_attribute('html','data-accent')=='blue'
     for node,btn in [('tree','treeBtn'),('inspector','rightBtn')]:
         assert not p.is_visible('#'+node)
         menu(btn);assert p.is_visible('#'+node)
@@ -227,6 +235,15 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     print('PASS dock drag, collapse, restore width and config, F11 focus')
     menu("save")
     ws=p.evaluate("JSON.parse(localStorage.getItem('doujiang.ide.v2'))")
+    for legacy,mode,color in [('mint','light','teal'),('night','dark','teal'),('blue','dark','blue'),
+                              ('plum','dark','violet'),('olive','dark','amber'),('paper','light','amber'),
+                              (None,'dark','teal')]:
+        old=dict(ws,palette=legacy,night=True)
+        old.pop('accent')
+        p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(old))
+        p.reload();p.wait_for_selector('.cm-content')
+        assert p.get_attribute('html','data-palette')==mode and p.get_attribute('html','data-accent')==color
+    print('PASS legacy palette and night migration')
     ws['layout']={}; ws['folders']=[dict(ws['folders'][0],name='long_directory_for_lesson_'+str(i)) for i in range(24)]
     ws['current']=ws['folders'][0]['name'];ws['tabs']=[ws['current']+'/main.c']
     p.evaluate("s=>localStorage.setItem('doujiang.ide.v2',s)",json.dumps(ws))
@@ -283,7 +300,7 @@ with sync_playwright() as w,TemporaryDirectory() as tmp:
     p.uncheck('#stamp')
     assert p.locator('#serialLog>div').count()==0 and 'RX 6' in p.inner_text('#counter')
     print('PASS serial record deletion survives redraw with traffic counts intact')
-    menu('outputTab'); menu('theme');p.click('[data-theme="blue"]')
+    menu('outputTab'); menu('theme');p.click('[data-theme="dark"]');k.press("Escape")
     p.select_option('#soft','')
     p.evaluate("djReceive('usb','CH340 已接入');djReceive('safeArea','[20,0,18,0]')")
     for width,height in [(286,654),(320,615),(360,740),(390,844),(443,810),(540,720),(615,720),(700,720),(768,900),(821,650),(920,670),(998,720),(1140,700),(1350,906),(1960,1070),(1040,390),(852,330)]:

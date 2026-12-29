@@ -394,14 +394,37 @@ export function initPanels(save) {
   );
   redraw();
 }
-export const themes = [
-  ['mint', '薄荷白', false, '#f3f6f8', '#087865', '#8243ac'],
-  ['night', '深海青', true, '#17212a', '#76dfc8', '#d0a5ff'],
-  ['blue', '深空蓝', true, '#1e1e1e', '#569cd6', '#ce9178'],
-  ['plum', '暮色紫', true, '#241e35', '#b799ff', '#ff9dba'],
-  ['olive', '橄榄黑', true, '#272822', '#a6e22e', '#f92672'],
-  ['paper', '暖砂白', false, '#fdf6e3', '#277cab', '#c96d32'],
-];
+const modes = { light: '浅色', dark: '深色', system: '跟随设备' };
+const colors = {
+  blue: ['海蓝', '#1666d8', '#77baff'],
+  teal: ['青绿', '#007769', '#63deca'],
+  violet: ['紫罗兰', '#7643bf', '#c6aaff'],
+  coral: ['珊瑚', '#b6422e', '#ffad9e'],
+  amber: ['琥珀', '#946000', '#eac67a'],
+};
+export function appearance(state) {
+  const { palette, accent } = state;
+  if (Object.hasOwn(modes, palette))
+    return { palette, accent: Object.hasOwn(colors, accent) ? accent : 'blue' };
+  const legacy = {
+    mint: ['light', 'teal'], night: ['dark', 'teal'], blue: ['dark', 'blue'],
+    plum: ['dark', 'violet'], olive: ['dark', 'amber'], paper: ['light', 'amber'],
+  };
+  const [mode, color] = Object.hasOwn(legacy, palette) ? legacy[palette] : [state.night ? 'dark' : 'light', 'teal'];
+  return { palette: mode, accent: color };
+}
+export const deviceDark = matchMedia('(prefers-color-scheme: dark)');
+export function paintTheme(palette, accent) {
+  const dark = palette === 'system' ? deviceDark.matches : palette === 'dark';
+  const html = document.documentElement;
+  html.classList.toggle('dark', dark);
+  html.dataset.palette = palette;
+  html.dataset.accent = accent;
+  html.style.setProperty('--teal', colors[accent][dark ? 2 : 1]);
+  for (const b of $('themes').querySelectorAll('button'))
+    b.setAttribute('aria-pressed', b.dataset.theme === palette || b.dataset.accent === accent);
+  return dark;
+}
 let activeMenu = null;
 export function dismissMenu(focus = false) {
   if (!activeMenu) return false;
@@ -413,16 +436,21 @@ export function dismissMenu(focus = false) {
   return true;
 }
 export function initMenus(apply) {
-  for (const [id, title, , bg, one, two] of themes) {
-    const b = el('button', 'swatch');
-    const c = el('span', 'colors');
-    c.style.background = bg;
-    c.style.setProperty('--one', one);
-    c.style.setProperty('--two', two);
+  for (const [id, title] of Object.entries(modes)) {
+    const b = el('button', '', title);
     b.dataset.theme = id;
-    b.append(c, el('span', '', title), icon('Check'));
     b.onclick = () => apply(id);
-    $('themes').append(b);
+    $('modes').append(b);
+  }
+  for (const [id, [title, color]] of Object.entries(colors)) {
+    const b = el('button', 'swatch');
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.style.background = color;
+    b.dataset.accent = id;
+    b.append(icon('Check'));
+    b.onclick = () => apply(null, id);
+    $('colors').append(b);
   }
   for (const [name, list] of [
     ['export', 'exports'],
@@ -449,7 +477,7 @@ export function initMenus(apply) {
       });
     };
     menu.addEventListener('click', (e) => {
-      if (e.target.closest('button')) dismissMenu(true);
+      if (name === 'export' && e.target.closest('button')) dismissMenu(true);
     });
   }
   document.addEventListener(

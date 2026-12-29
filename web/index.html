@@ -26,8 +26,8 @@
     <button id="focus" title="专注编辑  F11" class="icon" aria-pressed="false"><i data-i="Scan"></i></button>
     <button id="theme" title="配色主题" class="icon" aria-expanded="false" aria-controls="themes"><i data-i="Palette"></i></button>
     <div class="sep second"></div>
-    <button id="build" class="secondary" title="编译当前文件夹  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
-    <button id="flash" class="primary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
+    <button id="build" class="primary" title="编译当前文件夹  F7"><i data-i="Hammer"></i><span id="compileLabel">编译</span><kbd>F7</kbd></button>
+    <button id="flash" class="secondary"><i data-i="Zap"></i><span id="flashLabel">烧录</span></button>
     <button id="rightBtn" class="icon" title="ISP 设置"><i data-i="PanelRight"></i></button>
   </header>
   <div id="exports" class="fly" hidden aria-label="导出">
@@ -41,7 +41,12 @@
     <button id="saveAll"><i data-i="Layers"></i>工作区备份<small>ZIP</small></button>
     <p id="exportNote"></p>
   </div>
-  <div id="themes" class="fly" hidden aria-label="配色主题"><h3>配色主题</h3></div>
+  <div id="themes" class="fly" hidden aria-label="配色主题">
+    <div><strong>外观</strong><small>实时预览</small></div>
+    <div id="modes" role="group" aria-label="外观"></div>
+    <h3>主题色</h3>
+    <div id="colors" role="group" aria-label="主题色"></div>
+  </div>
   <div id="recentMenu" class="fly" hidden aria-label="最近工作区"></div>
   <div id="treeMenu" class="fly" role="menu" hidden aria-label="文件与目录操作"></div>
   <main>

@@ -126,14 +126,19 @@
             <label>接收 <select id="rxMode"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select></label>
             <label><input id="stamp" type="checkbox" checked>时间戳</label>
             <label><input id="follow" type="checkbox" checked>滚动</label>
+            <label><input id="pauseDisplay" type="checkbox">暂停</label>
+            <span id="pauseHint" class="pauseHint" hidden></span>
             <label><input id="cycle" type="checkbox">定时</label><input id="interval" type="number" min="100" max="60000" value="1000" title="定时发送间隔"><span class="durationUnit">ms</span>
+            <button type="button" id="exportSerial" class="subtle" title="导出串口日志">导出日志</button>
           </div>
+          <div id="serialPresets" class="serialPresets" hidden aria-label="常用串口指令"></div>
           <div class="console" id="serialLog" tabindex="0" aria-label="串口记录"></div>
           <div class="sender">
             <select id="txMode" title="发送格式"><option value="hex">HEX</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option></select>
             <input id="sendText" maxlength="1536" placeholder="00 01" autocomplete="off" spellcheck="false" list="commands">
             <datalist id="commands"></datalist>
             <select id="ending" title="附加结束符"><option value="none">不追加</option><option value="crlf">CRLF</option><option value="lf">LF</option><option value="cr">CR</option></select>
+            <button type="button" id="saveCmd" class="subtle" title="保存为常用指令">收藏</button>
             <button id="send" class="primary"><i data-i="ArrowUpRight"></i>发送</button>
           </div>
         </div>

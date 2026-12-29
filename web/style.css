@@ -1657,6 +1657,72 @@ article.big #expand {
   font-family: var(--mono);
   font-size: 12px;
 }
+.pauseHint {
+  font-size: 11px;
+  color: var(--orange);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--orange) 12%, var(--base));
+  white-space: nowrap;
+}
+#exportSerial {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  margin-left: auto;
+}
+.serialPresets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--rail);
+  max-height: 76px;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.cmdChip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--base);
+  overflow: hidden;
+}
+.cmdRun {
+  height: 24px;
+  padding: 0 7px;
+  gap: 5px;
+  border-radius: 0;
+  font: 11.5px var(--mono);
+  color: var(--fg);
+  max-width: 220px;
+}
+.cmdRun small {
+  font: 600 10px system-ui, sans-serif;
+  color: var(--teal);
+  flex-shrink: 0;
+}
+.cmdRun span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdDel {
+  height: 24px;
+  width: 22px;
+  padding: 0;
+  border-radius: 0;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+.cmdDel:hover {
+  color: var(--red);
+  background: var(--hover);
+}
 #serialLog {
   padding: 6px 12px;
 }
@@ -1678,7 +1744,8 @@ article.big #expand {
   border-top: 1px solid var(--border);
 }
 #sendText {
-  flex: 1;
+  flex: 1 1 80px;
+  min-width: 0;
   font-family: var(--mono);
   font-size: 14px;
 }
@@ -2133,6 +2200,9 @@ body.rightOff #inspector {
   }
   .slim {
     gap: 4px;
+  }
+  .sender {
+    flex-wrap: wrap;
   }
 }
 @media (pointer: coarse) {

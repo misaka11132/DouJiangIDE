@@ -625,6 +625,7 @@ function save(show = false) {
       layout: getLayout(),
       isp: ispPrefs,
       ispExt,
+      serialPrefs: uart ? uart.getPrefs() : undefined,
       views: editor.snapshot(),
     };
     let rec = recentWorkspaces.slice(0, 6);
@@ -690,6 +691,7 @@ function recover(content) {
       palette = themes.some((t) => t[0] === state.palette) ? state.palette : state.night ? 'night' : 'mint';
       ispPrefs = normalizeIspPrefs(state.isp, project);
       ispExt = normalizeIspExt(state.ispExt, state.isp);
+      uart?.applyPrefs(state.serialPrefs);
       unsaved = new Set(
         (Array.isArray(state.unsaved) ? state.unsaved : []).filter((k) => locate(folders, k)),
       );
@@ -704,6 +706,7 @@ function recover(content) {
   else {
     ispPrefs = normalizeIspPrefs(null, project);
     ispExt = normalizeIspExt(null, null);
+    uart?.applyPrefs(null);
   }
   prefs();
   applyFolder(project);
@@ -2067,6 +2070,7 @@ function stage(label, detail, n = 0, error = false) {
 }
 function program(write, probe = false) {
   if (!native) return;
+  uart?.stopCycle();
   if (isp || buildTask || reading || uart.busy()) return toast('请先关闭串口并等待当前操作完成。');
   if (write && (!firmware || firmware.rev !== rev || (!firmware.manual && firmware.scopeKey !== activeScopeKey()))) {
     compile(true);
@@ -2176,6 +2180,7 @@ window.djReceive = (kind, a = '', b = '', n = '0') => {
       }
       break;
     case 'usb':
+      uart?.onUsbChange(a);
       if (!isp && !a.includes('已接入') && (installed || detected || coldConfirmed || coldSessionOk)) {
         installed = false;
         detected = '';
@@ -2256,7 +2261,15 @@ options(
 );
 options('boot', BOOT_RATES, 2400);
 options('rate', [[0, '自动协商'], ...ISP_RATES.map((r) => [r, String(r)])], 0);
-uart = initSerial(post, () => isp, update);
+uart = initSerial(post, () => isp, update, {
+  onPrefsChange: () => {
+    if (started) schedule();
+  },
+  onExport: (name, content) => {
+    write(name, utf(content));
+    toast('已导出串口日志 ' + name);
+  },
+});
 initPanels(() => {
   if (started) schedule();
 });

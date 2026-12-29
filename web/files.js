@@ -703,3 +703,89 @@ export function serialBytes(s, format, suffix) {
   if (arr.length + extra.length > 512) throw Error('单次最多 512 字节。');
   return Uint8Array.from([...arr, ...extra]);
 }
+
+const SERIAL_MODES = ['hex', 'utf-8', 'gbk'];
+const SERIAL_ENDINGS = ['none', 'crlf', 'lf', 'cr'];
+const SERIAL_BITS = [6, 7, 8];
+const SERIAL_PARITIES = ['N', 'E', 'O'];
+const SERIAL_STOPS = [1, 2];
+const DEFAULT_UART_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+
+export const DEFAULT_SERIAL_PREFS = Object.freeze({
+  baud: 9600,
+  bits: 8,
+  parity: 'N',
+  stop: 1,
+  rxMode: 'hex',
+  txMode: 'hex',
+  ending: 'none',
+  stamp: true,
+  follow: true,
+  interval: 1000,
+  presets: [],
+});
+
+export function normalizeSerialPrefs(raw, rates = DEFAULT_UART_RATES) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const validRates = Array.isArray(rates) && rates.length ? rates : DEFAULT_UART_RATES;
+  const baud = validRates.includes(+src.baud) ? +src.baud : DEFAULT_SERIAL_PREFS.baud;
+  const bits = SERIAL_BITS.includes(+src.bits) ? +src.bits : DEFAULT_SERIAL_PREFS.bits;
+  const parity = SERIAL_PARITIES.includes(src.parity) ? src.parity : DEFAULT_SERIAL_PREFS.parity;
+  const stop = SERIAL_STOPS.includes(+src.stop) ? +src.stop : DEFAULT_SERIAL_PREFS.stop;
+  const rxMode = SERIAL_MODES.includes(src.rxMode) ? src.rxMode : DEFAULT_SERIAL_PREFS.rxMode;
+  const txMode = SERIAL_MODES.includes(src.txMode) ? src.txMode : DEFAULT_SERIAL_PREFS.txMode;
+  const ending = SERIAL_ENDINGS.includes(src.ending) ? src.ending : DEFAULT_SERIAL_PREFS.ending;
+  const stamp = typeof src.stamp === 'boolean' ? src.stamp : DEFAULT_SERIAL_PREFS.stamp;
+  const follow = typeof src.follow === 'boolean' ? src.follow : DEFAULT_SERIAL_PREFS.follow;
+  const iv = Math.round(+src.interval);
+  const interval = Number.isInteger(iv) && iv >= 100 && iv <= 60000 ? iv : DEFAULT_SERIAL_PREFS.interval;
+  const presets = [];
+  const seen = new Set();
+  if (Array.isArray(src.presets)) {
+    for (const item of src.presets) {
+      if (presets.length >= 24) break;
+      if (!item || typeof item !== 'object') continue;
+      const val = typeof item.text === 'string' ? item.text.slice(0, 1536) : '';
+      if (!val.trim()) continue;
+      const fmt = SERIAL_MODES.includes(item.format) ? item.format : 'hex';
+      const end = SERIAL_ENDINGS.includes(item.ending) ? item.ending : 'none';
+      const sig = fmt + '\0' + end + '\0' + val;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      presets.push({ text: val, format: fmt, ending: end });
+    }
+  }
+  return { baud, bits, parity, stop, rxMode, txMode, ending, stamp, follow, interval, presets };
+}
+
+export function formatSerialBytes(bytes, mode = 'hex') {
+  const arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []);
+  if (mode === 'hex') {
+    return Array.from(arr, (n) => n.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  }
+  const enc = mode === 'gbk' ? 'gbk' : 'utf-8';
+  return new TextDecoder(enc).decode(arr).replace(/\0/g, '␀');
+}
+
+export function formatSerialLogExport(frames, meta = {}) {
+  const rxMode = SERIAL_MODES.includes(meta.rxMode) ? meta.rxMode : 'hex';
+  const baud = meta.baud || 9600;
+  const bits = meta.bits || 8;
+  const parity = meta.parity || 'N';
+  const stop = meta.stop || 1;
+  const rx = Number.isFinite(+meta.rx) ? +meta.rx : 0;
+  const tx = Number.isFinite(+meta.tx) ? +meta.tx : 0;
+  const when = meta.exportedAt || new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const lines = [
+    '# 豆浆IDE 串口日志',
+    `# 导出时间: ${when}`,
+    `# 参数: ${baud} ${bits}${parity}${stop} · 接收显示: ${rxMode.toUpperCase()}`,
+    `# 统计: RX ${rx} B · TX ${tx} B · 记录 ${frames.length} 帧`,
+  ];
+  for (const frame of frames) {
+    const mode = frame.type === 'rx' ? rxMode : SERIAL_MODES.includes(frame.format) ? frame.format : 'hex';
+    const body = formatSerialBytes(frame.bytes, mode);
+    lines.push(`[${frame.time || '00:00:00'}] ${String(frame.type || 'rx').toUpperCase()} [${mode.toUpperCase()}] ${body}`);
+  }
+  return lines.join('\n') + '\n';
+}
